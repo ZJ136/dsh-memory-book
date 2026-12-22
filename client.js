@@ -10,13 +10,13 @@ window.__ModuleLoader__.load({
     const DICT = {
       zh: {
         "dock.label": "回忆",
-        "dock.tooltip": "回忆册：长期记忆、原文与全源检索",
+        "dock.tooltip": "回忆册：长期记忆与统一搜索",
         "panel.title": "回忆册",
-        "panel.subtitle": "长期记忆、原文与全源只读检索",
+        "panel.subtitle": "长期记忆与统一搜索",
         "tabs.label": "回忆册视图",
         "tabs.memory": "长期记忆",
         "tabs.raw": "原文检索",
-        "tabs.unified": "全源检索",
+        "tabs.unified": "搜索",
         "unified.placeholder": "搜索记忆、原文、工作区文件、时间线与宠物片段…",
         "unified.label": "全源只读搜索",
         "unified.hint": "只读联合检索：长期记忆、会话原文、当前工作区文本文件、当前会话时间线任务、宠物片段。不会修改任何来源。",
@@ -59,7 +59,7 @@ window.__ModuleLoader__.load({
         "open.unavailable": "无法打开该会话。",
         "memory.searchPlaceholder": "搜索长期记忆和候选…",
         "memory.searchLabel": "搜索长期记忆",
-        "memory.hint": "这里只搜索长期记忆；想找原话请切换到“原文检索”。在 dsh-pet 里说“记住：…”会保存为置顶记忆，说“我喜欢…”之类会进入待确认。",
+        "memory.hint": "这里只搜索长期记忆；想找原话或跨来源请切换到“搜索”。在 dsh-pet 里说“记住：…”会保存为置顶记忆，说“我喜欢…”之类会进入待确认。",
         "memory.loading": "正在加载长期记忆…",
         "memory.loadFailed": "读取长期记忆失败，请稍后再试。",
         "memory.empty": "还没有长期记忆。可以点“记一条”，或在对话里明确说“记住…”。",
@@ -166,6 +166,8 @@ window.__ModuleLoader__.load({
         "memory.health.snapshots": "快照：{count} 份",
         "memory.health.providers": "召回来源：{builtin} 个内置 + {external} 个外部（{names}）",
         "memory.health.feedback": "召回反馈：有帮助 {helpful} · 没帮助 {notHelpful}",
+        "memory.health.refresh": "刷新健康",
+        "memory.health.loading": "正在刷新健康…",
         "memory.feedback.helpful": "有帮助",
         "memory.feedback.notHelpful": "没帮助",
         "memory.feedback.saved": "已记录召回反馈。",
@@ -176,7 +178,7 @@ window.__ModuleLoader__.load({
         "memory.scope.excluded": "已排除",
         "memory.excludeSession": "不记住此会话",
         "memory.includeSession": "重新纳入",
-        "memory.scope.hint": "排除后，此会话不会出现在原文检索，来源为它的长期记忆也会隐藏；数据不会删除，可随时重新纳入。",
+        "memory.scope.hint": "排除后，此会话不会出现在统一搜索的会话来源，来源为它的长期记忆也会隐藏；数据不会删除，可随时重新纳入。",
         "memory.excludedSessions": "已排除的会话 · {count}",
         "memory.hiddenCount": "另有 {count} 条被排除",
         "memory.emptyHidden": "当前没有可见的长期记忆；有 {count} 条被排除规则隐藏。",
@@ -199,13 +201,13 @@ window.__ModuleLoader__.load({
       },
       en: {
         "dock.label": "Recall",
-        "dock.tooltip": "Memory Book: long-term memory, raw recall, and unified sources",
+        "dock.tooltip": "Memory Book: long-term memory and unified search",
         "panel.title": "Memory Book",
-        "panel.subtitle": "Long-term memory, raw recall, and unified sources",
+        "panel.subtitle": "Long-term memory and unified search",
         "tabs.label": "Memory Book views",
         "tabs.memory": "Long-term memory",
         "tabs.raw": "Raw recall",
-        "tabs.unified": "Unified sources",
+        "tabs.unified": "Search",
         "unified.placeholder": "Search memories, session text, workspace files, Timeline, and pet excerpts…",
         "unified.label": "Unified read-only search",
         "unified.hint": "Read-only combined search: long-term memories, raw session text, current workspace files, current-session Timeline tasks, and pet excerpts. Nothing is changed.",
@@ -248,7 +250,7 @@ window.__ModuleLoader__.load({
         "open.unavailable": "Could not open that session.",
         "memory.searchPlaceholder": "Search long-term memories and candidates…",
         "memory.searchLabel": "Search long-term memory",
-        "memory.hint": "This tab searches saved memories. Switch to Raw recall for exact old wording. In dsh-pet, “remember: …” is saved as a pinned memory; statements like “I like …” become candidates awaiting confirmation.",
+        "memory.hint": "This tab searches saved memories. Switch to Search for exact wording or cross-source results. In dsh-pet, “remember: …” is saved as a pinned memory; statements like “I like …” become candidates awaiting confirmation.",
         "memory.loading": "Loading long-term memory…",
         "memory.loadFailed": "Could not load long-term memory. Try again.",
         "memory.empty": "No long-term memories yet. Use New memory, or explicitly say “remember …” in a conversation.",
@@ -355,6 +357,8 @@ window.__ModuleLoader__.load({
         "memory.health.snapshots": "Snapshots: {count}",
         "memory.health.providers": "Recall sources: {builtin} built-in + {external} external ({names})",
         "memory.health.feedback": "Recall feedback: helpful {helpful} · not helpful {notHelpful}",
+        "memory.health.refresh": "Refresh health",
+        "memory.health.loading": "Refreshing health…",
         "memory.feedback.helpful": "Helpful",
         "memory.feedback.notHelpful": "Not helpful",
         "memory.feedback.saved": "Recall feedback recorded.",
@@ -365,7 +369,7 @@ window.__ModuleLoader__.load({
         "memory.scope.excluded": "Excluded",
         "memory.excludeSession": "Exclude this conversation",
         "memory.includeSession": "Include again",
-        "memory.scope.hint": "When excluded, this conversation is hidden from raw recall and memories sourced from it are hidden too. Nothing is deleted; you can include it again at any time.",
+        "memory.scope.hint": "When excluded, this conversation is hidden from the unified search session source, and memories sourced from it are hidden too. Nothing is deleted; you can include it again at any time.",
         "memory.excludedSessions": "Excluded conversations · {count}",
         "memory.hiddenCount": "{count} hidden by exclusions",
         "memory.emptyHidden": "No visible long-term memories; {count} are hidden by exclusion rules.",
@@ -557,6 +561,7 @@ window.__ModuleLoader__.load({
       const [memoryEpisodes, setMemoryEpisodes] = useState([]);
       const [memoryIntegration, setMemoryIntegration] = useState(null);
       const [memoryHealth, setMemoryHealth] = useState(null);
+      const [healthLoading, setHealthLoading] = useState(false);
       const [exclusions, setExclusions] = useState({ sessions: [], pets: [] });
       const [memoryLoading, setMemoryLoading] = useState(false);
       const [memoryError, setMemoryError] = useState(null);
@@ -1117,6 +1122,19 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const refreshHealth = async () => {
+        if (healthLoading) return;
+        setHealthLoading(true);
+        try {
+          const payload = await callMemoryApi("health");
+          if (payload && payload.health) setMemoryHealth(payload.health);
+        } catch (healthError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setHealthLoading(false);
+        }
+      };
+
       const titleOf = (row) => (row && (row.displayTitle || row.title)) || t("result.fallbackTitle");
       const sourceText = (entry) => {
         const source = Array.isArray(entry.sources) ? entry.sources[0] : null;
@@ -1594,8 +1612,11 @@ window.__ModuleLoader__.load({
         const bytes = Number(store.bytes) || 0;
         const size = bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : bytes >= 1024 ? Math.round(bytes / 1024) + " KB" : bytes + " B";
         const providerNames = (providers.list || []).map((provider) => provider.id).join(", ");
-        healthPanel = h("details", { className: "dsh-memory-trash" },
+        healthPanel = h("details", { className: "dsh-memory-trash", onToggle: (event) => { if (event.currentTarget.open) void refreshHealth(); } },
           h("summary", null, t("memory.health.title")),
+          h("div", { className: "dsh-memory-actions" },
+            h("button", { type: "button", className: "dsh-memory-small-btn", disabled: healthLoading, onClick: () => void refreshHealth() }, healthLoading ? t("memory.health.loading") : t("memory.health.refresh")),
+          ),
           h("p", { className: "dsh-memory-scope-note" }, t("memory.health.store", { path: store.path || "", size })),
           h("p", { className: "dsh-memory-scope-note" }, t("memory.health.counts", { active: hs.active || 0, candidate: hs.candidate || 0, archived: hs.archived || 0, episodes: hs.episodes || 0, trash: hs.trash || 0, expired: hs.trashExpired || 0 })),
           h("p", { className: "dsh-memory-scope-note" }, t("memory.health.snapshots", { count: snapshots.count || 0 })),
@@ -1691,13 +1712,12 @@ window.__ModuleLoader__.load({
             ),
             h("div", { className: "dsh-memory-tabs", role: "tablist", "aria-label": t("tabs.label") },
               h("button", { type: "button", role: "tab", "aria-selected": tab === "memory" ? "true" : "false", className: "dsh-memory-tab" + (tab === "memory" ? " is-active" : ""), onClick: () => setTab("memory") }, t("tabs.memory")),
-              h("button", { type: "button", role: "tab", "aria-selected": tab === "raw" ? "true" : "false", className: "dsh-memory-tab" + (tab === "raw" ? " is-active" : ""), onClick: () => setTab("raw") }, t("tabs.raw")),
               h("button", { type: "button", role: "tab", "aria-selected": tab === "unified" ? "true" : "false", className: "dsh-memory-tab" + (tab === "unified" ? " is-active" : ""), onClick: () => setTab("unified") }, t("tabs.unified")),
             ),
-            tab === "unified" ? unifiedForm : searchForm,
-            h("p", { className: "dsh-memory-hint" }, t(tab === "memory" ? "memory.hint" : tab === "raw" ? "search.hint" : "unified.hint")),
-            tab === "memory" ? memoryPanel : tab === "raw" ? rawBody : unifiedBody,
-            h("span", { className: "dsh-memory-sr-only", role: "status", "aria-live": "polite" }, tab === "raw" ? (searching ? t("search.searching") : results !== null ? t("search.found", { count: visibleResults.length }) : "") : tab === "unified" ? (unifiedSearching ? t("unified.searching") : unifiedResults !== null ? t("unified.found", { count: unifiedResults.length }) : "") : ""),
+            tab === "memory" ? searchForm : unifiedForm,
+            h("p", { className: "dsh-memory-hint" }, t(tab === "memory" ? "memory.hint" : "unified.hint")),
+            tab === "memory" ? memoryPanel : unifiedBody,
+            h("span", { className: "dsh-memory-sr-only", role: "status", "aria-live": "polite" }, tab === "unified" ? (unifiedSearching ? t("unified.searching") : unifiedResults !== null ? t("unified.found", { count: unifiedResults.length }) : "") : ""),
           ),
         ),
         document.body,

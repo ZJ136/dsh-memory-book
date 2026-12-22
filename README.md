@@ -2,7 +2,7 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 1.0.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 1.1.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
@@ -14,12 +14,12 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **记忆范围控制**：把当前会话排除出长期记忆；管理已排除的会话并随时重新纳入；用常驻总开关或按宠物暂停/恢复 dsh-pet 记忆。
 - **备份与迁移**：界面可导出 JSON、合并导入；每次导入/替换前自动保存快照；也可通过服务 API 完整导出或替换。
 - **可解释召回**：召回结果带分数与命中原因（精确短语、匹配词、置顶、重要性、时间），并支持可配置的召回预算。
-- **原文检索**：跨 DSH 会话按字面检索原始消息，返回来源会话、日期与片段，并可打开原会话。
-- **统一只读检索**：一个标签页联合搜索长期记忆、会话原文、当前工作区文本文件、当前会话 Timeline 任务树和宠物片段；结果保留来源标签、路径/行号、时间与可用性，可打开来源会话；不写入任何来源。
+- **统一搜索**：一个「搜索」标签页联合搜索长期记忆、会话原文、当前工作区文本文件、当前会话 Timeline 任务树和宠物片段；结果保留来源标签、路径/行号、时间与可用性，可打开来源会话；不写入任何来源。
+- **运行优化**：健康检查懒加载并短缓存、只计算一次 stats；统一检索五源并发；工作区/Timeline 短 TTL 缓存；`memory_search`、`memory_recall` 与旧 raw `/search` 路由也遵守 Memory Hub 读取策略。
 - **冲突与整合**：启发式检查同作用域同类型 active 记忆的相反表述、数值不同、近似重复、主题重叠；可生成待确认的整合候选，确认后原记忆移入回收站（可恢复）。
 - **隐私与生命周期**：高置信度敏感令牌在写入、编辑、宠物片段、来源引用和旧数据加载时自动脱敏；可清理过期回收站，并把过久未更新的未置顶 active 记忆归档（默认 180 天，可配置 `staleAfterDays`）。
 - **可选混合召回**：`recallHybrid` 接受 `queryVector`、`vectors` 或异步 `embed(text)` 回调，将词法分与向量余弦加权；无向量或嵌入失败时回退词法。
-- **Memory Hub 路由**：`ctx.memoryHub` 支持注册外部只读 provider；内置记忆/片段/会话/工作区/Timeline 与外部 provider 统一路由、独立容错和轮询交错。`agentPolicies` 可按默认、`preset:<name>`、`session:<id>` 限制可读来源、结果上限或完全关闭。
+- **Memory Hub 路由**：`ctx.memoryHub` 支持注册外部只读 provider；内置记忆/片段/会话/工作区/Timeline 与外部 provider 统一路由、独立容错和轮询交错。`agentPolicies` 可按默认、`preset:<name>`、`session:<id>` 限制可读来源、结果上限或完全关闭；统一检索、`memory_search`、`memory_recall` 都执行同一策略。
 - **健康与反馈**：记忆面板显示存储大小、计数、快照数、provider 注册表与反馈合计；卡片可标记「有帮助 / 没帮助」，小幅度影响后续召回，并可由 `memory_feedback` 记录。
 - **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（进入回收站）、`memory_restore`（恢复）、`memory_unified_search`（全源只读检索）、`memory_find_conflicts`、`memory_consolidate`、`memory_lifecycle`、`memory_feedback`。
 - **dsh-pet provider**：注册 id 为 `memory-book`、名称为「回忆册长期记忆」的可选 provider。
@@ -46,24 +46,23 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **最近宠物对话片段**：折叠区列出问答，支持两段式「忘记片段」。
 - **回收站**：列出已删除的记忆和片段、删除日期与保留期限；可恢复、清空回收站（两段式）。默认保留 30 天。
 - **备份与恢复**：导出当前记忆、片段和排除规则为 JSON（不含回收站）；导入采用合并模式并先生成快照。
-- **原文检索**：按字面搜索会话原话、最近会话、点击打开来源会话。此页不查长期记忆。
-- **全源检索**：输入词或短语，同时查五类来源并显示各类计数、工作区路径/扫描数量、部分来源错误；结果可打开来源会话。当前工作区与 Timeline 来自当前会话上下文。
+- **搜索**：输入词或短语，同时查长期记忆、会话原文、当前工作区、当前会话 Timeline 与宠物片段；显示各类计数、工作区路径/扫描数量、部分来源错误，结果可打开来源会话。原来的「原文检索」与「全源检索」已合并到这里。
 - **冲突与整合**：长期记忆折叠区可「检查潜在冲突」，显示类型、相似度、涉及条目与建议文本；点「生成整合候选」后候选进入待确认。确认候选时原条目才移入回收站，不会自动覆盖。
-- **健康概览**：折叠区显示 store 路径/大小、生效/候选/归档/片段/回收站计数、快照数、内置/外部 provider 与召回反馈合计。
+- **健康概览**：折叠区展开时按需刷新，显示 store 路径/大小、生效/候选/归档/片段/回收站计数、快照数、内置/外部 provider 与召回反馈合计。
 - **召回反馈**：生效记忆卡片的「有帮助 / 没帮助」按钮（或 `memory_feedback`）记录反馈；有帮助会小幅提升、没帮助会小幅降低后续排序，不会改写文本。
 - 底部显示 dsh-pet provider 是否接入。
 
 ### 排除规则
 
-- 排除**会话**后：该会话不出现在原文检索；所有来源都属于该会话的记忆从列表、搜索和召回中隐藏；以该会话为来源的 `memory_remember` 调用会被拒绝并说明原因。数据不会被删除，重新纳入即恢复。
+- 排除**会话**后：该会话不出现在统一搜索的会话来源；所有来源都属于该会话的记忆从列表、搜索和召回中隐藏；以该会话为来源的 `memory_remember` 调用会被拒绝并说明原因。数据不会被删除，重新纳入即恢复。
 - 一条记忆如果还有别的、未被排除的来源，则仍可见；只有来源全部被排除才隐藏。手动在回忆册中新建、没有会话来源的记忆不受影响。
 - **暂停宠物**后：不再捕获该宠物的新对话；该宠物的对话片段和 `pet:<id>` 作用域的记忆被隐藏；dsh-pet 仍可正常聊天。恢复后数据回来。
 - **暂停所有宠物记忆**：总开关常驻在记忆范围面板，即使还没有宠物记录也可用。总开关暂停会覆盖单个宠物暂停；恢复所有会清除所有宠物排除。
 - 排除信息保存在 store 的 `exclusions: { sessions: [...], pets: [...] }` 中，随文件持久化；总开关用 `pets: ["*"]` 表示。
 
-## 统一来源（只读）
+## 统一搜索（只读）
 
-`memory_unified_search` 和回忆册的「全源检索」标签页调用同一个 `unified` action，只读查询：
+`memory_unified_search` 和回忆册的「搜索」标签页调用同一个 `unified` action，只读查询：
 
 - `memory`：active 长期记忆（`recallDetailed`，带解释）；不包含候选与回收站。
 - `session`：原始会话消息（现有 `searchMemory`），跳过 subagent 与已排除会话。
@@ -86,7 +85,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - Host 提供 `ctx.memoryHub`：`registerProvider(def)`（返回 disposer）、`unregisterProvider(id)`、`listProviders()`、`policyFor(meta)`、`search(payload, meta)`。provider id 必须匹配 `[a-z][a-z0-9_-]{0,39}`；五个内置 source id 保留。
 - 外部 provider 的 `recall(query, { sessionId, agentPreset, limit, signal })` 返回条目数组或 `{ items }`；条目规范化为 `{ source, id, title, snippet, time, score, meta, sessionId? }`。失败进入 `errors`，不会拖垮其他 provider。
 - `agentPolicies` 为平铺对象：`default`、`preset:<agentPreset>`、`session:<sessionId>` 依次合并，后者覆盖 `sources`、`maxResults`、`enabled`。`sources` 是白名单交集，`maxResults` 为 1–30，`enabled:false` 返回空结果。agent preset 来自当前 session header；无法取得时只用 default/session。
-- 路由按 provider 轮询交错（round-robin），避免小结果上限被单一来源占满。UI 的 `unified` action 与 `memory_unified_search` 工具都经过 hub，因此策略对两者一致。
+- 路由按 provider 轮询交错（round-robin），避免小结果上限被单一来源占满。UI 的 `unified` action、`memory_unified_search`，以及 `memory_search`/`memory_recall` 工具和带 sessionId 的旧 raw `/search` 路由都执行同一套读取策略（后三者按各自的 session 来源或 memory 来源检查，并应用 `maxResults` 上限）。
 - 完整接入说明、provider 契约和示例见 [docs/PROVIDER_SDK.md](./docs/PROVIDER_SDK.md)。
 
 ## 数据模型
@@ -146,12 +145,12 @@ Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其�
 
 ## Agent 工具
 
-- `memory_search({ query, limit? })`：原文会话检索。跳过子 Agent 会话、调用者会话和所有被排除会话；当前部署的 session-query 索引若为 `openAt: "never"`，会回退到 `filterSessions + filterEvents` 字面过滤。
-- `memory_recall({ query?, scope?, limit? })`：长期记忆召回，最多 10 条；包含置顶、id/类型/作用域/时间/来源，以及 `recall: score=... · reasons...` 的解释行。
+- `memory_search({ query, limit? })`：原文会话检索。跳过子 Agent 会话、调用者会话和所有被排除会话；当前部署的 session-query 索引若为 `openAt: "never"`，会回退到 `filterSessions + filterEvents` 字面过滤。执行 Memory Hub 的 `session` 来源策略（被禁用/未列入白名单时返回 blocked 说明，并按 `maxResults` 截断）。
+- `memory_recall({ query?, scope?, limit? })`：长期记忆召回，最多 10 条；包含置顶、id/类型/作用域/时间/来源，以及 `recall: score=... · reasons...` 的解释行。执行 Memory Hub 的 `memory` 来源策略与 `maxResults`。
 - `memory_remember({ text, kind?, scope?, importance?, tags?, pinned? })`：保存 active 长期记忆，来源记录到当前 Agent 会话；被排除的会话或宠物会被拒绝。
 - `memory_forget({ id })`：把长期记忆条目移入回收站（可恢复），不删除原始会话日志或宠物片段。
 - `memory_restore({ id })`：从回收站恢复长期记忆或宠物片段；若已存在重复记忆会合并。
-- `memory_unified_search({ query, sources?, limit? })`：跨记忆、会话、当前工作区、当前会话 Timeline、宠物片段做只读检索；`sources` 可选 `memory | episode | session | workspace | timeline`，默认全部，`limit` 1–30（默认 12）。返回来源标签、片段、路径/行号或 session/tree/task id，以及来源错误。
+- `memory_unified_search({ query, sources?, limit? })`：跨记忆、会话、当前工作区、当前会话 Timeline、宠物片段做只读检索；`sources` 可选 `memory | episode | session | workspace | timeline`，默认全部，`limit` 1–30（默认 12）。返回来源标签、片段、路径/行号或 session/tree/task id，以及来源错误。受 Memory Hub 的完整来源白名单与 `maxResults` 约束。
 - `memory_find_conflicts({ limit?, includeArchived? })`：只读列出潜在冲突/重叠与建议文本。
 - `memory_consolidate({ entryIds, text? })`：创建待确认整合候选；不会自动确认或移除原记忆。
 - `memory_lifecycle({ archiveDays?, purgeExpiredTrash? })`：显式清理过期回收站并归档陈旧未置顶 active 记忆。
@@ -183,7 +182,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。30 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、反馈与健康、客户端中英文字典键与占位符。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。31 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符。
 
 发布前的实际验证（本机 DSH 桌面版）：
 
@@ -199,6 +198,8 @@ node --test
 - 0.6 测试：26 个测试全部通过（新增脱敏、冲突/整合确认、生命周期、混合召回与 Host 路由/工具）。
 - 1.0 UI：HMR 后「健康概览」可见并展开：显示 store 路径/大小、各类计数、1 份快照、5 个内置来源、0 个外部来源和反馈合计；记忆面板仍显示全源检索与冲突/整合。
 - 1.0 测试：30 个测试全部通过（新增 Memory Hub 策略/路由、外部 provider 隔离、Host 反馈/健康、反馈排序与核心回归）。
+- 1.1 UI：HMR 后回忆册只剩「长期记忆」「搜索」两个标签；「搜索」执行 `Memory Book` 返回 17 条跨源结果，只读无错误；「健康概览」展开时按需请求并出现「刷新健康」按钮，显示 186 B store、5 个内置来源、0 反馈。
+- 1.1 测试：31 个测试全部通过（新增读取工具策略覆盖与懒加载健康断言）。
 - 此前还验证过真实 dsh-pet 对话的 provider 注册、capture、后续回合 recall；验证数据已删除。
 
 未承诺：内置嵌入模型/向量数据库（只提供可选接口）、自动裁决冲突（只给候选供审阅）、端到端加密、云同步、多用户。store 是本地明文 JSON，详见 [PRIVACY.md](./PRIVACY.md)。
@@ -212,7 +213,7 @@ node --test
 - `memory-hybrid.js` — 可选的余弦相似度、词法归一化与加权混合分数。
 - `memory-hub.js` — Memory Hub provider 注册、per-agent 读取策略与统一路由。
 - `docs/PROVIDER_SDK.md` — provider SDK、策略配置、内置来源契约与反馈/混合召回接入说明。
-- `client.js` — composer dock 按钮、长期记忆/原文/全源检索、记忆范围、表单与翻译。
+- `client.js` — composer dock 按钮、长期记忆/统一搜索（两个标签）、懒加载健康概览、记忆范围、表单与翻译。
 - `test/` — 可公开运行的测试。
 - `locale/`、`icon.svg`、`package.json`、`cordis.patch.yml`、`CHANGELOG.md`、`PRIVACY.md`、`LICENSE`。
 

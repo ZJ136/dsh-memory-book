@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Merge the Raw recall and Unified sources tabs into one Search view; long-term memory management remains the separate tab.
+- Make Memory Hub read policies cover memory_search, memory_recall, and the legacy raw /search route (when a session id is supplied), including source allowlists, maxResults, and enabled:false. The same policy still governs the unified action and memory_unified_search.
+- Make health snapshots lazy: list keeps health for compatibility, mutations no longer include health, and a health action serves the refreshable Health overview. Health reuses the snapshot stats instead of calling core.stats twice and caches for up to 2 seconds; mutations invalidate the cache.
+- Run the five built-in unified sources concurrently while keeping per-source error isolation. Add bounded short-TTL caches for workspace searches and replayed Timeline trees.
+- Add Host coverage for read-tool policies and lazy health; 31 tests pass.
+
 ## 1.0.0
 
 - Add Memory Hub (ctx.memoryHub): external read-only provider registration, built-in/external source routing, round-robin interleaving, independent provider errors, and per-agent/session read policies (agentPolicies default/preset/session: sources, maxResults, enabled).

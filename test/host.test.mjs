@@ -23,11 +23,11 @@ async function makeHost(t, setup, config = {}) {
   };
   if (typeof setup === "function") Object.assign(ctx, await setup(dir));
   apply(ctx, { storeFile, trashRetentionDays: 30, ...config });
-  async function route(body) {
+  async function route(body, endpoint = "/dsh-memory-book/memory") {
     const text = JSON.stringify(body);
     const req = {
       method: "POST",
-      url: "/dsh-memory-book/memory",
+      url: endpoint,
       async *[Symbol.asyncIterator]() { yield Buffer.from(text); },
     };
     return await new Promise((resolve, reject) => {
@@ -239,8 +239,10 @@ test("Memory Hub provider registry, per-agent policy, feedback, and health panel
   response = await host.route({ action: "feedback", id: memory.entry.id, value: "helpful" });
   assert.equal(response.body.feedbackResult.value, "helpful");
   assert.equal(response.body.feedbackResult.feedback.helpful, 1);
-  assert.equal(response.body.health.stats.feedbackHelpful, 1);
+  assert.equal(response.body.health, undefined, "mutation snapshots do not pay for health by default");
   assert.equal(response.body.entries.find((entry) => entry.id === memory.entry.id).feedback.helpful, 1);
+  response = await host.route({ action: "health" });
+  assert.equal(response.body.health.stats.feedbackHelpful, 1);
 
   const feedbackTool = host.tools.get("memory_feedback");
   assert.ok(feedbackTool);
@@ -248,4 +250,50 @@ test("Memory Hub provider registry, per-agent policy, feedback, and health panel
   assert.match(feedbackText, /Recorded not helpful feedback/);
   response = await host.route({ action: "feedback", id: memory.entry.id, value: "bad" });
   assert.equal(response.status, 400);
+});
+
+
+test("memory_search and memory_recall tools respect Memory Hub read policies", async (t) => {
+  let searchCalls = 0;
+  const host = await makeHost(t, async () => ({
+    sessionQuery: {
+      async filterSessions(filters) {
+        const id = filters?.[0]?.values?.[0];
+        if (id === "session-policy") return [{ header: { id, agentPreset: "restricted", cwd: null } }];
+        if (id === "session-blocked") return [{ header: { id, agentPreset: null, cwd: null } }];
+        return [];
+      },
+      async searchSessions() { searchCalls += 1; return { items: [] }; },
+      async readTitleSnapshots() { return []; },
+      async readSession() { return { events: [] }; },
+    },
+  }), {
+    agentPolicies: {
+      "preset:restricted": { sources: ["memory"], maxResults: 1 },
+      "session:session-blocked": { enabled: false },
+    },
+  });
+  await host.core.remember({ text: "策略限制记忆甲", importance: 5 });
+  await host.core.remember({ text: "策略限制记忆乙", importance: 4 });
+  const recall = host.tools.get("memory_recall");
+  const search = host.tools.get("memory_search");
+  const policyExec = { agent: { session: { id: "session-policy" } } };
+
+  const recalled = await recall.execute({ query: "策略限制", limit: 6 }, policyExec);
+  assert.match(recalled, /memory_recall:/);
+  assert.equal((recalled.match(/id=mem_/g) || []).length, 1, "maxResults from the agent policy caps memory_recall");
+  const blockedSearch = await search.execute({ query: "策略", limit: 6 }, policyExec);
+  assert.match(blockedSearch, /memory_search blocked: Memory Hub policy/);
+  assert.equal(searchCalls, 0, "a blocked session source does not touch session search");
+
+  const blockedExec = { agent: { session: { id: "session-blocked" } } };
+  const blockedRecall = await recall.execute({ query: "策略", limit: 6 }, blockedExec);
+  assert.match(blockedRecall, /memory_recall blocked: Memory Hub policy/);
+  const blockedSearchAgain = await search.execute({ query: "策略", limit: 6 }, blockedExec);
+  assert.match(blockedSearchAgain, /memory_search blocked: Memory Hub policy/);
+
+  const rawBlocked = await host.route({ query: "策略", sessionId: "session-blocked" }, "/dsh-memory-book/search");
+  assert.equal(rawBlocked.status, 403);
+  assert.equal(rawBlocked.body.code, "POLICY_BLOCKED");
+  assert.equal(searchCalls, 0);
 });

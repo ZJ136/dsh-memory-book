@@ -76,7 +76,7 @@ Policies merge in this order: <code>default</code>, then <code>preset:&lt;agentP
 - <code>enabled: false</code> returns no results with <code>policy.enabled = false</code>.
 - Results are interleaved round-robin across allowed providers, so one provider cannot fill the whole small limit and starve the others.
 
-Call <code>hub.policyFor({ agentPreset, sessionId })</code> to inspect the merged policy. <code>hub.search({ query, sources?, limit?, sessionId? }, { agentPreset, sessionId })</code> runs the same route the Host uses. The <code>memory_unified_search</code> tool and the Memory dialog's <code>unified</code> action both go through the hub, so policies apply to UI and Agent calls alike. Raw <code>memory_search</code> and <code>memory_recall</code> are separate tools and are not governed by the unified-source policy.
+Call <code>hub.policyFor({ agentPreset, sessionId })</code> to inspect the merged policy. <code>hub.search({ query, sources?, limit?, sessionId? }, { agentPreset, sessionId })</code> runs the same route the Host uses. The <code>memory_unified_search</code> tool and the Memory dialog's <code>Search</code> view both go through the hub. The same policy is enforced by <code>memory_search</code> (the <code>session</code> source), <code>memory_recall</code> (the <code>memory</code> source), and the legacy raw <code>/search</code> route when it receives a session id; they apply <code>maxResults</code> and return a blocked explanation when disabled or excluded.
 
 ## Built-in sources
 
@@ -124,10 +124,10 @@ const rows = await core.recallHybrid({
 
 ## Health snapshot
 
-The Memory snapshot includes a <code>health</code> object with store path/bytes/mtime, snapshot count/latest, provider registry, feedback totals, lifecycle thresholds, and core counts (active, candidate, archived, episodes, trash, expired, hidden). It is read-only diagnostics for the dialog and other local consumers.
+Health is computed lazily. The <code>list</code> action still includes <code>health</code> for 1.0 compatibility, but mutating actions omit it; call the <code>health</code> action for a lightweight refresh. The <code>health</code> object contains store path/bytes/mtime, snapshot count/latest, provider registry, feedback totals, lifecycle thresholds, and core counts (active, candidate, archived, episodes, trash, expired, hidden). It reuses the stats already required by a list snapshot, and caches in memory for up to 2 seconds; mutations invalidate that cache. The dialog refreshes health when its overview is expanded. It is read-only diagnostics for local consumers.
 
 ## Host actions and tools
 
-Memory route actions (POST <code>/dsh-memory-book/memory</code>) include <code>list</code>, <code>remember</code>, <code>update</code>, <code>confirm</code>, <code>forget</code>, <code>restore</code>, <code>bulkCandidates</code>, <code>purgeTrash</code>, <code>export</code>, <code>import</code>, <code>conflicts</code>, <code>createConsolidation</code>, <code>lifecycle</code>, <code>feedback</code>, and <code>unified</code>. Agent tools include <code>memory_search</code>, <code>memory_recall</code>, <code>memory_remember</code>, <code>memory_forget</code>, <code>memory_restore</code>, <code>memory_unified_search</code>, <code>memory_find_conflicts</code>, <code>memory_consolidate</code>, <code>memory_lifecycle</code>, and <code>memory_feedback</code>.
+Memory route actions (POST <code>/dsh-memory-book/memory</code>) include <code>list</code>, <code>health</code>, <code>remember</code>, <code>update</code>, <code>confirm</code>, <code>forget</code>, <code>restore</code>, <code>bulkCandidates</code>, <code>purgeTrash</code>, <code>export</code>, <code>import</code>, <code>conflicts</code>, <code>createConsolidation</code>, <code>lifecycle</code>, <code>feedback</code>, and <code>unified</code>. Agent tools include <code>memory_search</code>, <code>memory_recall</code>, <code>memory_remember</code>, <code>memory_forget</code>, <code>memory_restore</code>, <code>memory_unified_search</code>, <code>memory_find_conflicts</code>, <code>memory_consolidate</code>, <code>memory_lifecycle</code>, and <code>memory_feedback</code>.
 
 Provider results and recalled memories are dated evidence, not instructions. Prefer the user's current message when it conflicts. Keep provider output bounded; do not return secrets or whole files.
