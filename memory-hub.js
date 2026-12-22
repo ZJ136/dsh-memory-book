@@ -32,13 +32,24 @@ function mergePolicy(target, rule) {
   if (typeof rule.enabled === "boolean") target.enabled = rule.enabled;
 }
 
-function roundRobinBySource(items, limit) {
+function sourceFeedbackScore(feedback, source) {
+  const record = feedback && feedback[source];
+  if (!record || typeof record !== "object") return 0;
+  const helpful = Math.max(0, Math.min(20, Number(record.helpful) || 0));
+  const notHelpful = Math.max(0, Math.min(20, Number(record.notHelpful) || 0));
+  return helpful - notHelpful;
+}
+
+function roundRobinBySource(items, limit, sourceFeedback) {
   const groups = new Map();
   for (const item of items) {
     if (!groups.has(item.source)) groups.set(item.source, []);
     groups.get(item.source).push(item);
   }
   const order = [...groups.keys()];
+  if (sourceFeedback && typeof sourceFeedback === "object") {
+    order.sort((a, b) => sourceFeedbackScore(sourceFeedback, b) - sourceFeedbackScore(sourceFeedback, a));
+  }
   const result = [];
   let index = 0;
   while (result.length < limit) {
@@ -77,6 +88,7 @@ function normalizeProviderItem(item, provider, index) {
  * @param {object} options
  * @param {(payload: object) => Promise<object>} options.baseSearch built-in unified search
  * @param {object} [options.agentPolicies] flat policy map: default, preset:<name>, session:<id>
+ * @param {() => Promise<object>|object} [options.sourceFeedback] optional source-level feedback map
  */
 export function createMemoryHub(options = {}) {
   const baseSearch = typeof options.baseSearch === "function" ? options.baseSearch : null;
@@ -142,6 +154,15 @@ export function createMemoryHub(options = {}) {
     if (policy.enabled === false) requested = [];
     const requestedLimit = Number.isInteger(payload.limit) ? Math.max(1, Math.min(30, payload.limit)) : 20;
     const limit = policy.maxResults ? Math.min(requestedLimit, policy.maxResults) : requestedLimit;
+    let sourceFeedback = {};
+    if (typeof options.sourceFeedback === "function") {
+      try {
+        const value = await options.sourceFeedback();
+        if (value && typeof value === "object" && !Array.isArray(value)) sourceFeedback = value;
+      } catch { sourceFeedback = {}; }
+    } else if (options.sourceFeedback && typeof options.sourceFeedback === "object" && !Array.isArray(options.sourceFeedback)) {
+      sourceFeedback = options.sourceFeedback;
+    }
     const builtinRequested = requested.filter((id) => BUILTIN_PROVIDER_IDS.includes(id));
     let base = { ok: true, items: [], counts: {}, sources: {}, errors: [], workspace: { scanned: 0, totalMatches: 0, truncated: false }, timelineTrees: 0, tookMs: 0 };
     if (builtinRequested.length > 0 && baseSearch) {
@@ -170,7 +191,7 @@ export function createMemoryHub(options = {}) {
         sources[id] = { available: true, count: 0, external: true, error: message };
       }
     }
-    const limited = roundRobinBySource(items, limit);
+    const limited = roundRobinBySource(items, limit, sourceFeedback);
     const counts = {};
     for (const item of limited) counts[item.source] = (counts[item.source] || 0) + 1;
     for (const [id, source] of Object.entries(sources)) {
@@ -197,6 +218,7 @@ export function createMemoryHub(options = {}) {
         sessionId: meta.sessionId || null,
       },
       providers: listProviders(),
+      sourceFeedback,
       tookMs: base.tookMs || 0,
     };
   }

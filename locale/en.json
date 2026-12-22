@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Memory Book",
-    "description": "Shared long-term memories and recall from the composer dock: exclusions, trash, backups, candidate/consolidation review, explained and optional hybrid recall, redaction/lifecycle, unified read-only sources, a Memory Hub with per-agent policies, health/feedback, and a local provider for dsh-pet."
+    "description": "Cross-session long-term memories and unified search in the composer dock: evidence/provenance, a pending workbench, save-as-candidate, candidate/consolidation review, confirmation conflict warnings, source-level feedback, exclusions, reversible trash, backups, explained and optional hybrid recall, redaction/lifecycle, a Memory Hub with per-agent policies, and a local provider for dsh-pet."
   }
 }

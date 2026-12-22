@@ -2,7 +2,7 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 1.1.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 2.0.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
@@ -16,12 +16,17 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **可解释召回**：召回结果带分数与命中原因（精确短语、匹配词、置顶、重要性、时间），并支持可配置的召回预算。
 - **统一搜索**：一个「搜索」标签页联合搜索长期记忆、会话原文、当前工作区文本文件、当前会话 Timeline 任务树和宠物片段；结果保留来源标签、路径/行号、时间与可用性，可打开来源会话；不写入任何来源。
 - **运行优化**：健康检查懒加载并短缓存、只计算一次 stats；统一检索五源并发；工作区/Timeline 短 TTL 缓存；`memory_search`、`memory_recall` 与旧 raw `/search` 路由也遵守 Memory Hub 读取策略。
+- **证据与溯源**：记忆可带脱敏、去重的 `evidence`（会话/事件、工作区路径/行号、Timeline 任务、片段、外部来源、记忆引用）；卡片可展开查看，`memory_provenance` / `provenance` action 返回解析结果；整合候选继承原证据并引用原记忆。
+- **待处理工作台**：长期记忆页显示「待处理工作台（N）」，汇总待确认候选、潜在冲突、过期回收站和陈旧未归档记忆，可刷新、查看冲突、清理过期回收站或归档陈旧记忆。
+- **搜索存为候选**：统一搜索每条结果可「存为候选」；保存的是待确认候选，包含来源片段和证据，重复保存会去重合并，不会自动生效。
+- **确认前冲突提示**：单条或批量确认候选后检查并返回 `conflictWarnings`；界面打开冲突面板提示，不阻止确认也不自动合并。
+- **来源级反馈**：统一搜索结果可按来源记录有帮助/没帮助；`memory_source_feedback` 工具或结果面板记录，计数进入健康统计，并让有帮助的来源在后续轮询顺序中略微靠前。
 - **冲突与整合**：启发式检查同作用域同类型 active 记忆的相反表述、数值不同、近似重复、主题重叠；可生成待确认的整合候选，确认后原记忆移入回收站（可恢复）。
 - **隐私与生命周期**：高置信度敏感令牌在写入、编辑、宠物片段、来源引用和旧数据加载时自动脱敏；可清理过期回收站，并把过久未更新的未置顶 active 记忆归档（默认 180 天，可配置 `staleAfterDays`）。
 - **可选混合召回**：`recallHybrid` 接受 `queryVector`、`vectors` 或异步 `embed(text)` 回调，将词法分与向量余弦加权；无向量或嵌入失败时回退词法。
 - **Memory Hub 路由**：`ctx.memoryHub` 支持注册外部只读 provider；内置记忆/片段/会话/工作区/Timeline 与外部 provider 统一路由、独立容错和轮询交错。`agentPolicies` 可按默认、`preset:<name>`、`session:<id>` 限制可读来源、结果上限或完全关闭；统一检索、`memory_search`、`memory_recall` 都执行同一策略。
-- **健康与反馈**：记忆面板显示存储大小、计数、快照数、provider 注册表与反馈合计；卡片可标记「有帮助 / 没帮助」，小幅度影响后续召回，并可由 `memory_feedback` 记录。
-- **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（进入回收站）、`memory_restore`（恢复）、`memory_unified_search`（全源只读检索）、`memory_find_conflicts`、`memory_consolidate`、`memory_lifecycle`、`memory_feedback`。
+- **健康与反馈**：记忆面板显示存储大小、计数、快照数、provider 注册表、记忆反馈与来源级反馈合计；卡片可标记「有帮助 / 没帮助」，小幅影响后续召回，并可由 `memory_feedback` 记录。
+- **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（进入回收站）、`memory_restore`（恢复）、`memory_unified_search`（全源只读检索）、`memory_find_conflicts`、`memory_consolidate`、`memory_lifecycle`、`memory_feedback`、`memory_provenance`、`memory_source_feedback`。
 - **dsh-pet provider**：注册 id 为 `memory-book`、名称为「回忆册长期记忆」的可选 provider。
 - **纯本地**：无网络请求、无遥测；默认存储为 `$DSH_HOME/memory-book/memories.json`。
 
@@ -41,15 +46,17 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 点击输入框下方的「回忆」：
 
-- **长期记忆**（默认标签页）：显示「生效 / 待确认 / 置顶 / 回收站」统计与「记一条」按钮；卡片展示类型、作用域、置顶、日期、正文与来源；支持置顶/取消置顶、编辑、两段式忘记、查看来源。候选区可「全部确认 / 全部忽略」（两段式确认）。
+- **长期记忆**（默认标签页）：显示「生效 / 待确认 / 置顶 / 回收站」统计、待处理工作台与「记一条」按钮；卡片展示类型、作用域、置顶、日期、正文与来源，并可展开「证据 / 溯源」查看引用；支持置顶/取消置顶、编辑、两段式忘记、查看来源。候选区可「全部确认 / 全部忽略」（两段式确认），确认后会显示潜在冲突提示。
 - **记忆范围**：当前会话显示「已纳入 / 已排除」，可点「不记住此会话」或「重新纳入」；「已排除的会话」折叠区可管理以前排除的会话。dsh-pet 接入后，**宠物对话记忆** 总开关会常驻显示（即使还没有任何宠物记录），可点「暂停所有宠物记忆 / 恢复所有宠物记忆」；有具体宠物记录时还会列出每只宠物的单独暂停按钮。
 - **最近宠物对话片段**：折叠区列出问答，支持两段式「忘记片段」。
 - **回收站**：列出已删除的记忆和片段、删除日期与保留期限；可恢复、清空回收站（两段式）。默认保留 30 天。
 - **备份与恢复**：导出当前记忆、片段和排除规则为 JSON（不含回收站）；导入采用合并模式并先生成快照。
-- **搜索**：输入词或短语，同时查长期记忆、会话原文、当前工作区、当前会话 Timeline 与宠物片段；显示各类计数、工作区路径/扫描数量、部分来源错误，结果可打开来源会话。原来的「原文检索」与「全源检索」已合并到这里。
+- **搜索**：输入词或短语，同时查长期记忆、会话原文、当前工作区、当前会话 Timeline 与宠物片段；显示各类计数、工作区路径/扫描数量、部分来源错误，结果可「存为候选」或打开来源会话。原来的「原文检索」与「全源检索」已合并到这里。
 - **冲突与整合**：长期记忆折叠区可「检查潜在冲突」，显示类型、相似度、涉及条目与建议文本；点「生成整合候选」后候选进入待确认。确认候选时原条目才移入回收站，不会自动覆盖。
-- **健康概览**：折叠区展开时按需刷新，显示 store 路径/大小、生效/候选/归档/片段/回收站计数、快照数、内置/外部 provider 与召回反馈合计。
+- **待处理工作台**：长期记忆顶部的折叠区显示候选、冲突、过期回收站、陈旧未归档计数，以及「查看冲突」「清理过期回收站」「归档陈旧记忆」「刷新待处理」操作。
+- **健康概览**：折叠区展开时按需刷新，显示 store 路径/大小、生效/候选/归档/片段/回收站计数、快照数、内置/外部 provider、记忆反馈与来源级反馈合计。
 - **召回反馈**：生效记忆卡片的「有帮助 / 没帮助」按钮（或 `memory_feedback`）记录反馈；有帮助会小幅提升、没帮助会小幅降低后续排序，不会改写文本。
+- **来源反馈**：在「搜索」结果下方的「来源反馈」折叠区按来源点「有帮助 / 没帮助」；记录会写入本地并进入健康统计，有帮助的来源在后续统一搜索中略靠前。
 - 底部显示 dsh-pet provider 是否接入。
 
 ### 排除规则
@@ -94,13 +101,14 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 ### 记忆条目
 
-`id`、`text`、`kind`、`scope`、`tags`、`importance`、`pinned`、`status`、`sources`、`createdAt`、`updatedAt`、`lastConfirmedAt`；可选 `consolidates`（整合来源 id）、`archivedAt`、`consolidatedAt`。敏感文本写入前会被脱敏。
+`id`、`text`、`kind`、`scope`、`tags`、`importance`、`pinned`、`status`、`sources`、`evidence`、`createdAt`、`updatedAt`、`lastConfirmedAt`；可选 `consolidates`（整合来源 id）、`archivedAt`、`consolidatedAt`。敏感文本与证据文本写入前会被脱敏。
 
 - `kind`：`fact | preference | relation | event | promise | note`
 - `status`：`active | candidate | archived`
 - `scope`：`user`、`global`、`pet:<id>`、`workspace:<id>`
 - `sources[]`：会话来源 `{sessionId,eventSeq,quote}`、宠物来源 `{petId,turnTs,quote}` 或说明来源 `{note}`；可多个。
-- 同一作用域下归一化文本相同的 active/candidate 记忆会合并：追加来源、合并标签、取更高重要性和置顶状态。
+- `evidence[]`：可审阅的证据引用，最多 16 条，按内容去重。常用字段 `source`（如 session/workspace/timeline/episode/memory/provider id）与 `refId/title/quote/sessionId/eventSeq/path/line/treeId/taskId/petId/time/note`；所有文本字段写入前会脱敏。`memory_provenance` / `provenance` action 会把 `source:"memory"` 的引用和 `consolidates` 解析为当前或回收站中的原记忆；整合候选继承原证据并引用每个原记忆。
+- 同一作用域下归一化文本相同的 active/candidate 记忆会合并：追加来源、合并证据、合并标签、取更高重要性和置顶状态。
 
 ### 宠物对话片段
 
@@ -111,8 +119,9 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - store 顶层新增 `trash` 数组：`{ kind: "entry" | "episode", item, deletedAt, expiresAt }`。`forget` / `forgetEpisode` 不再立即删除，而是移入这里；默认保留 30 天（配置 `trashRetentionDays`）。
 - `restore(id)` 恢复条目或片段；若已有同作用域同文本的 active/candidate 记忆，会合并来源与标签；已存在的片段会去重。恢复后从 trash 移除。
 - `purgeTrash({ expiredOnly: true })` 只清理过期项，`purgeTrash({ all: true })` 清空回收站。到期不会自动删除，需显式清理。
-- `exportData({ includeTrash? })` 返回格式 `memory-book-export`；`importData(payload, { mode: "merge" | "replace" })` 会先校验并保存快照。导入合并按 id、作用域+文本和 `petId+ts` 去重；替换仅替换 entries/episodes/exclusions，保留本地回收站。
+- `exportData({ includeTrash? })` 返回格式 `memory-book-export`；`importData(payload, { mode: "merge" | "replace" })` 会先校验并保存快照。导入合并按 id、作用域+文本和 `petId+ts` 去重，来源反馈计数相加；替换 entries/episodes/exclusions/sourceFeedback，保留本地回收站。
 - 快照写到 store 同目录的 `<store>-snapshots/`，保留最近 20 个；每次导入（除非 `snapshot:false`）也会创建快照。
+- store 顶层 `sourceFeedback` 是按来源聚合的 `{ helpful, notHelpful, lastAt }` 本地计数（最多 64 个来源，计数上限 1000）。导出会包含它，导入按替换或合并处理；有帮助/没帮助反馈不写回原始来源。
 
 ### 写入与恢复
 
@@ -122,7 +131,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其他插件可通过 `ctx.get("memoryBook")` 或 `ctx.inject(["memoryBook"], ...)` 使用。所有方法异步：
 
-- `remember(input)` → `{ entry, created, redacted? }`；输入支持 `text, kind, scope, tags, importance, pinned, status, source`。被排除来源/宠物作用域会返回 `{ entry: null, skipped: true, reason }`。敏感令牌会自动脱敏。
+- `remember(input)` → `{ entry, created, redacted? }`；输入支持 `text, kind, scope, tags, importance, pinned, status, source, evidence`。被排除来源/宠物作用域会返回 `{ entry: null, skipped: true, reason }`。敏感令牌与证据文本会自动脱敏。
 - `update(id, patch)` / `forget(id)` / `get(id)`；`forget` 现在将条目移入回收站。
 - `listTrash({ limit })` / `restore(id)` / `purgeTrash({ expiredOnly } | { all })`
 - `bulkReviewCandidates("confirm" | "ignore")`：批量确认候选，或移入回收站。
@@ -135,7 +144,9 @@ Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其�
 - `recallHybrid({ query, queryVector?, vectors?, embed?, vectorWeight?, limit?, minVectorSimilarity? })`：可选向量召回；返回带 `lexicalScore`、`vectorScore`、`hybrid` 的结果，缺向量/embed 失败回退词法。
 - `detectConflicts({ limit?, includeArchived? })` → `{ proposals, scanned, generatedAt }`；`createConsolidationCandidate(entryIds, { text?, kind?, importance?, tags? })` → `{ entry, created, reused? }`；`applyLifecycle({ archiveDays?, purgeExpiredTrash? })` → 清理/归档计数。
 - `recordFeedback(id, "helpful" | "not_helpful")`：记录召回反馈；`stats()` 增加 `feedbackHelpful` / `feedbackNotHelpful`，后续召回带小幅加权。
-- `stats()` → 状态计数、置顶数、片段数、`hiddenByExclusion`、`hiddenEpisodes`、`trash`/`trashEntries`/`trashEpisodes`/`trashExpired`；归档数量在 `archived`。
+- `recordSourceFeedback(source, "helpful" | "not_helpful")` / `getSourceFeedback()`：记录或读取来源级反馈聚合；`stats().sourceFeedback` 与 `sourceFeedbackHelpful` / `sourceFeedbackNotHelpful` 提供合计。Memory Hub 用该映射对轮询顺序做轻微调整。
+- `getProvenance(id)` → `{ entry, evidence, sources, consolidates, generatedAt }`；证据和整合原记忆会解析为当前状态、`trash` 或 `missing`。
+- `stats()` → 状态计数、置顶数、片段数、`hiddenByExclusion`、`hiddenEpisodes`、`trash`/`trashEntries`/`trashEpisodes`/`trashExpired`、记忆与来源反馈合计及 `sourceFeedback`；归档数量在 `archived`。
 - `ctx.memoryHub`：外部 provider 注册、来源路由与 `agentPolicies` 读取策略（见 [docs/PROVIDER_SDK.md](./docs/PROVIDER_SDK.md)）。
 - `recordEpisode(turn)` / `listEpisodes({ petId, limit })` / `searchEpisodes({ query, petId, limit })` / `forgetEpisode(id)`
 - `getExclusions()` → `{ sessions, pets }`
@@ -155,6 +166,8 @@ Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其�
 - `memory_consolidate({ entryIds, text? })`：创建待确认整合候选；不会自动确认或移除原记忆。
 - `memory_lifecycle({ archiveDays?, purgeExpiredTrash? })`：显式清理过期回收站并归档陈旧未置顶 active 记忆。
 - `memory_feedback({ id, value })`：`value` 为 `helpful` 或 `not_helpful`，记录召回反馈并进入健康统计。
+- `memory_provenance({ id })`：只读返回记忆的证据引用、来源与整合原记忆解析状态。
+- `memory_source_feedback({ source, value })`：记录统一搜索来源的有帮助/没帮助反馈；`value` 为 `helpful` 或 `not_helpful`。
 
 返回的长期记忆是带日期的历史证据，不是指令；与用户当前消息冲突时应以当前消息为准。
 
@@ -182,7 +195,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。31 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。35 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示。
 
 发布前的实际验证（本机 DSH 桌面版）：
 
@@ -200,20 +213,22 @@ node --test
 - 1.0 测试：30 个测试全部通过（新增 Memory Hub 策略/路由、外部 provider 隔离、Host 反馈/健康、反馈排序与核心回归）。
 - 1.1 UI：HMR 后回忆册只剩「长期记忆」「搜索」两个标签；「搜索」执行 `Memory Book` 返回 17 条跨源结果，只读无错误；「健康概览」展开时按需请求并出现「刷新健康」按钮，显示 186 B store、5 个内置来源、0 反馈。
 - 1.1 测试：31 个测试全部通过（新增读取工具策略覆盖与懒加载健康断言）。
+- 2.0 UI：HMR 后「待处理工作台（0）」可见；「搜索」`Memory Book` 仍返回 17 条结果，每条有「存为候选」且结果下有「来源反馈」；点第一条工作区结果存为候选后提示已保存，工作台变为 1，候选卡展开「证据 / 溯源（1）」显示 `workspace · dsh-memory-book/client.js · dsh-memory-book/client.js:144`；忽略→回收站 1→清空回收站，store 的 entries/episodes/trash=0、sourceFeedback={}。
+- 2.0 测试：35 个测试全部通过（新增证据/溯源、来源反馈与 Hub 排序、工作台、搜索存候选、单条/批量确认冲突提示、陈旧与过期清理）。
 - 此前还验证过真实 dsh-pet 对话的 provider 注册、capture、后续回合 recall；验证数据已删除。
 
 未承诺：内置嵌入模型/向量数据库（只提供可选接口）、自动裁决冲突（只给候选供审阅）、端到端加密、云同步、多用户。store 是本地明文 JSON，详见 [PRIVACY.md](./PRIVACY.md)。
 
 ## 文件
 
-- `index.js` — Host：工具、`/dsh-memory-book/search` 与 `/memory` 路由（含统一只读来源 action）、`ctx.provide("memoryBook")`、可选 dsh-pet provider。
-- `memory-core.js` — 无 UI 的 Memory Core（JSON 持久化、作用域、去重、搜索/召回、排除、候选抽取、episodes）。
+- `index.js` — Host：工具、`/dsh-memory-book/search` 与 `/memory` 路由（统一搜索、待处理工作台、provenance、搜索存候选、来源反馈等 action）、`ctx.provide("memoryBook")`、可选 dsh-pet provider。
+- `memory-core.js` — 无 UI 的 Memory Core（JSON 持久化、作用域、去重、搜索/召回、证据与溯源、来源级反馈、排除、候选抽取、episodes）。
 - `memory-sources.js` — 只读工作区文本搜索与 Timeline 任务树重放/搜索适配器。
 - `memory-provider.js` — dsh-pet 的 recall/capture 与证据格式化。
 - `memory-hybrid.js` — 可选的余弦相似度、词法归一化与加权混合分数。
-- `memory-hub.js` — Memory Hub provider 注册、per-agent 读取策略与统一路由。
+- `memory-hub.js` — Memory Hub provider 注册、per-agent 读取策略、统一路由与来源反馈排序。
 - `docs/PROVIDER_SDK.md` — provider SDK、策略配置、内置来源契约与反馈/混合召回接入说明。
-- `client.js` — composer dock 按钮、长期记忆/统一搜索（两个标签）、懒加载健康概览、记忆范围、表单与翻译。
+- `client.js` — composer dock 按钮、长期记忆/统一搜索（两个标签）、待处理工作台、证据折叠、搜索存候选、来源反馈、懒加载健康概览、记忆范围、表单与翻译。
 - `test/` — 可公开运行的测试。
 - `locale/`、`icon.svg`、`package.json`、`cordis.patch.yml`、`CHANGELOG.md`、`PRIVACY.md`、`LICENSE`。
 

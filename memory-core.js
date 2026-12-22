@@ -150,6 +150,52 @@ function mergeSources(existing, additions) {
   return result;
 }
 
+function cleanEvidence(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const source = typeof value.source === "string" ? value.source.trim().toLowerCase() : "";
+  if (!/^[a-z][a-z0-9_-]{0,39}$/.test(source)) return null;
+  const evidence = { source };
+  const addText = (key, max) => {
+    if (typeof value[key] === "string" && value[key].trim() !== "") evidence[key] = clipString(sanitizeText(value[key]), max);
+  };
+  addText("refId", 200);
+  addText("title", 200);
+  addText("quote", 500);
+  addText("sessionId", 200);
+  addText("path", 320);
+  addText("treeId", 100);
+  addText("taskId", 100);
+  addText("petId", 100);
+  addText("note", 300);
+  if (Number.isInteger(value.eventSeq) && value.eventSeq >= 0) evidence.eventSeq = value.eventSeq;
+  if (Number.isInteger(value.line) && value.line >= 1) evidence.line = value.line;
+  if (Number.isFinite(value.time)) evidence.time = Math.trunc(value.time);
+  return Object.keys(evidence).length > 1 ? evidence : null;
+}
+
+function evidenceKey(evidence) {
+  return JSON.stringify([
+    evidence.source || "", evidence.refId || "", evidence.title || "", evidence.quote || "",
+    evidence.sessionId || "", evidence.eventSeq ?? "", evidence.path || "", evidence.line ?? "",
+    evidence.treeId || "", evidence.taskId || "", evidence.petId || "", evidence.time ?? "", evidence.note || "",
+  ]);
+}
+
+function mergeEvidence(existing, additions) {
+  const result = [];
+  const seen = new Set();
+  for (const candidate of [...(Array.isArray(existing) ? existing : []), ...(Array.isArray(additions) ? additions : [])]) {
+    const evidence = cleanEvidence(candidate);
+    if (!evidence) continue;
+    const key = evidenceKey(evidence);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(evidence);
+    if (result.length >= 16) break;
+  }
+  return result;
+}
+
 function normalizeKey(text) {
   return normalizeMemoryText(text).replace(/\s+/g, " ").toLowerCase();
 }
@@ -346,7 +392,7 @@ export function createMemoryCore(options) {
 
   function emptyState() {
     const timestamp = now();
-    return { version: 1, createdAt: timestamp, updatedAt: timestamp, entries: [], episodes: [], exclusions: { sessions: [], pets: [] }, trash: [] };
+    return { version: 1, createdAt: timestamp, updatedAt: timestamp, entries: [], episodes: [], exclusions: { sessions: [], pets: [] }, trash: [], sourceFeedback: {} };
   }
 
   function sanitizeTrashItem(item) {
@@ -355,6 +401,7 @@ export function createMemoryCore(options) {
     if (typeof clone.userText === "string") clone.userText = sanitizeText(clone.userText);
     if (typeof clone.replyText === "string") clone.replyText = sanitizeText(clone.replyText);
     if (Array.isArray(clone.sources)) clone.sources = clone.sources.map(cleanSource).filter(Boolean).slice(0, 12);
+    if (Array.isArray(clone.evidence)) clone.evidence = mergeEvidence([], clone.evidence);
     return clone;
   }
 
@@ -374,6 +421,7 @@ export function createMemoryCore(options) {
       pinned: entry.pinned === true,
       status: MEMORY_STATUSES.includes(entry.status) ? entry.status : "active",
       sources: Array.isArray(entry.sources) ? entry.sources.map(cleanSource).filter(Boolean).slice(0, 12) : [],
+      evidence: mergeEvidence([], Array.isArray(entry.evidence) ? entry.evidence : []),
       ...(Array.isArray(entry.consolidates) ? { consolidates: [...new Set(entry.consolidates.filter((id) => typeof id === "string" && id !== ""))].slice(0, 8) } : {}),
       ...(Number.isFinite(entry.archivedAt) ? { archivedAt: entry.archivedAt } : {}),
       ...(Number.isFinite(entry.consolidatedAt) ? { consolidatedAt: entry.consolidatedAt } : {}),
@@ -399,6 +447,16 @@ export function createMemoryCore(options) {
       sessions: Array.isArray(rawExclusions.sessions) ? [...new Set(rawExclusions.sessions.filter((item) => typeof item === "string" && item.trim() !== "").map((item) => item.trim().slice(0, 200)))] : [],
       pets: Array.isArray(rawExclusions.pets) ? [...new Set(rawExclusions.pets.filter((item) => typeof item === "string" && item.trim() !== "").map((item) => item.trim().slice(0, 100)))] : [],
     };
+    const rawSourceFeedback = parsed.sourceFeedback && typeof parsed.sourceFeedback === "object" && !Array.isArray(parsed.sourceFeedback) ? parsed.sourceFeedback : {};
+    next.sourceFeedback = {};
+    for (const [source, record] of Object.entries(rawSourceFeedback).slice(0, 64)) {
+      if (!/^[a-z][a-z0-9_-]{0,39}$/.test(source) || !record || typeof record !== "object") continue;
+      next.sourceFeedback[source] = {
+        helpful: Math.max(0, Math.min(1000, Math.floor(Number(record.helpful) || 0))),
+        notHelpful: Math.max(0, Math.min(1000, Math.floor(Number(record.notHelpful) || 0))),
+        lastAt: Number.isFinite(record.lastAt) ? record.lastAt : null,
+      };
+    }
     const trash = Array.isArray(parsed.trash) ? parsed.trash : [];
     next.trash = trash
       .filter((item) => item && typeof item === "object" && (item.kind === "entry" || item.kind === "episode") && item.item && typeof item.item === "object" && typeof item.item.id === "string")
@@ -505,6 +563,7 @@ export function createMemoryCore(options) {
       const pinned = input.pinned === true;
       const status = input.status === "candidate" ? "candidate" : "active";
       const source = cleanSource(input.source);
+      const evidence = mergeEvidence([], Array.isArray(input.evidence) ? input.evidence : []);
       const consolidates = Array.isArray(input.consolidates) ? [...new Set(input.consolidates.filter((id) => typeof id === "string" && id !== ""))].slice(0, 8) : [];
       const scopePet = scope.startsWith("pet:") ? scope.slice(4) : "";
       let excludedReason = "";
@@ -526,6 +585,7 @@ export function createMemoryCore(options) {
         }
         existing.updatedAt = timestamp;
         existing.sources = mergeSources(existing.sources, source ? [source] : []);
+        existing.evidence = mergeEvidence(existing.evidence, evidence);
         if (consolidates.length > 0) existing.consolidates = [...new Set([...(existing.consolidates || []), ...consolidates])].slice(0, 8);
         state.updatedAt = timestamp;
         await persist();
@@ -541,6 +601,7 @@ export function createMemoryCore(options) {
         pinned,
         status,
         sources: source ? [source] : [],
+        evidence,
         ...(consolidates.length > 0 ? { consolidates } : {}),
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -583,6 +644,7 @@ export function createMemoryCore(options) {
         }
       }
       if (patch.source !== undefined) entry.sources = mergeSources(entry.sources, [cleanSource(patch.source)].filter(Boolean));
+      if (patch.evidence !== undefined) entry.evidence = mergeEvidence(entry.evidence, Array.isArray(patch.evidence) ? patch.evidence : [patch.evidence]);
       entry.updatedAt = now();
       state.updatedAt = entry.updatedAt;
       await persist();
@@ -612,6 +674,36 @@ export function createMemoryCore(options) {
     });
   }
 
+  async function recordSourceFeedback(source, value) {
+    return serial(async () => {
+      await ensureLoaded();
+      const id = typeof source === "string" ? source.trim().toLowerCase() : "";
+      if (!/^[a-z][a-z0-9_-]{0,39}$/.test(id)) throw new MemoryCoreError("source feedback id must match [a-z][a-z0-9_-]{0,39}", "INVALID_SOURCE");
+      if (value !== "helpful" && value !== "not_helpful") throw new MemoryCoreError("feedback must be helpful or not_helpful", "INVALID_INPUT");
+      const timestamp = now();
+      const previous = state.sourceFeedback && state.sourceFeedback[id] ? state.sourceFeedback[id] : { helpful: 0, notHelpful: 0, lastAt: null };
+      const next = {
+        helpful: Math.max(0, Math.min(1000, Math.floor(Number(previous.helpful) || 0))),
+        notHelpful: Math.max(0, Math.min(1000, Math.floor(Number(previous.notHelpful) || 0))),
+        lastAt: timestamp,
+      };
+      if (value === "helpful") next.helpful = Math.min(1000, next.helpful + 1);
+      else next.notHelpful = Math.min(1000, next.notHelpful + 1);
+      if (!state.sourceFeedback || typeof state.sourceFeedback !== "object" || Array.isArray(state.sourceFeedback)) state.sourceFeedback = {};
+      state.sourceFeedback[id] = next;
+      state.updatedAt = timestamp;
+      await persist();
+      return { source: id, ...next };
+    });
+  }
+
+  async function getSourceFeedback() {
+    return serial(async () => {
+      await ensureLoaded();
+      return structuredClone(state.sourceFeedback || {});
+    });
+  }
+
   async function forget(id) {
     return serial(async () => {
       await ensureLoaded();
@@ -632,6 +724,36 @@ export function createMemoryCore(options) {
       await ensureLoaded();
       const entry = findEntry(id);
       return entry ? toPublicEntry(entry) : null;
+    });
+  }
+
+  async function getProvenance(id) {
+    return serial(async () => {
+      await ensureLoaded();
+      if (typeof id !== "string" || id === "") throw new MemoryCoreError("memory id is required", "INVALID_ID");
+      const entry = findEntry(id);
+      if (!entry) throw new MemoryCoreError("memory not found: " + id, "NOT_FOUND");
+      const resolveReference = (referenceId) => {
+        const current = findEntry(referenceId);
+        if (current) return { id: referenceId, text: clipString(current.text, 300), status: current.status };
+        const trashed = state.trash.find((record) => record && record.kind === "entry" && record.item && record.item.id === referenceId);
+        if (trashed) return { id: referenceId, text: clipString(trashed.item.text, 300), status: "trash", deletedAt: trashed.deletedAt };
+        return { id: referenceId, missing: true };
+      };
+      const evidence = (Array.isArray(entry.evidence) ? entry.evidence : []).map((item) => (
+        item && item.source === "memory" && typeof item.refId === "string"
+          ? { ...structuredClone(item), resolved: resolveReference(item.refId) }
+          : structuredClone(item)
+      ));
+      const consolidates = (Array.isArray(entry.consolidates) ? entry.consolidates : []).map(resolveReference);
+      return {
+        ok: true,
+        entry: toPublicEntry(entry),
+        evidence,
+        sources: structuredClone(entry.sources || []),
+        consolidates,
+        generatedAt: now(),
+      };
     });
   }
 
@@ -687,6 +809,7 @@ export function createMemoryCore(options) {
           duplicate.importance = Math.max(duplicate.importance || 1, item.importance || 1);
           duplicate.pinned = duplicate.pinned === true || item.pinned === true;
           duplicate.sources = mergeSources(duplicate.sources, Array.isArray(item.sources) ? item.sources : []);
+          duplicate.evidence = mergeEvidence(duplicate.evidence, Array.isArray(item.evidence) ? item.evidence : []);
           if (item.status === "active") { duplicate.status = "active"; duplicate.lastConfirmedAt = timestamp; }
           duplicate.updatedAt = timestamp;
           state.trash.splice(index, 1);
@@ -976,11 +1099,16 @@ export function createMemoryCore(options) {
         text = redactSensitive(text).text;
       }
       const timestamp = now();
+      const derivedEvidence = mergeEvidence([], [
+        ...entries.flatMap((entry) => entry.evidence || []),
+        ...entries.map((entry) => ({ source: "memory", refId: entry.id, title: clipString(entry.text, 200), quote: clipString(entry.text, 500), time: entry.updatedAt })),
+      ]);
       const key = normalizeKey(text);
       const existing = state.entries.find((entry) => !ids.includes(entry.id) && (entry.status === "active" || entry.status === "candidate") && entry.scope === scope && normalizeKey(entry.text) === key);
       if (existing) {
         existing.tags = normalizeTags([...(existing.tags || []), ...entries.flatMap((entry) => entry.tags || [])]);
         existing.sources = mergeSources(existing.sources, [...entries.flatMap((entry) => entry.sources || []), { note: "Consolidation of " + ids.join(", ") }]);
+        existing.evidence = mergeEvidence(existing.evidence, derivedEvidence);
         existing.consolidates = [...new Set([...(existing.consolidates || []), ...ids])].slice(0, 8);
         existing.updatedAt = timestamp;
         state.updatedAt = timestamp;
@@ -999,6 +1127,7 @@ export function createMemoryCore(options) {
         pinned: false,
         status: "candidate",
         sources: mergeSources([], [...entries.flatMap((item) => item.sources || []), { note: "Consolidation of " + ids.join(", ") }]),
+        evidence: derivedEvidence,
         consolidates: ids,
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -1055,6 +1184,14 @@ export function createMemoryCore(options) {
       const result = { total: entries.length, active: 0, candidate: 0, archived: 0, pinned: 0, episodes: episodes.length, hiddenByExclusion: state.entries.length - entries.length, hiddenEpisodes: state.episodes.length - episodes.length, trash: state.trash.length, trashEntries: state.trash.filter((record) => record.kind === "entry").length, trashEpisodes: state.trash.filter((record) => record.kind === "episode").length, trashExpired: state.trash.filter((record) => (record.expiresAt || 0) <= timestamp).length };
       result.feedbackHelpful = 0;
       result.feedbackNotHelpful = 0;
+      result.sourceFeedbackHelpful = 0;
+      result.sourceFeedbackNotHelpful = 0;
+      result.sourceFeedback = structuredClone(state.sourceFeedback || {});
+      for (const record of Object.values(state.sourceFeedback || {})) {
+        if (!record || typeof record !== "object") continue;
+        result.sourceFeedbackHelpful += Math.max(0, Number(record.helpful) || 0);
+        result.sourceFeedbackNotHelpful += Math.max(0, Number(record.notHelpful) || 0);
+      }
       for (const entry of entries) {
         result[entry.status] = (result[entry.status] || 0) + 1;
         if (entry.status === "active" && entry.pinned) result.pinned += 1;
@@ -1191,6 +1328,7 @@ export function createMemoryCore(options) {
         entries: state.entries.map(toPublicEntry),
         episodes: structuredClone(state.episodes),
         exclusions: { sessions: state.exclusions.sessions.slice(), pets: state.exclusions.pets.slice() },
+        sourceFeedback: structuredClone(state.sourceFeedback || {}),
       };
       if (opt.includeTrash === true) data.trash = structuredClone(state.trash);
       return data;
@@ -1208,6 +1346,7 @@ export function createMemoryCore(options) {
         entries: payload.entries,
         episodes: Array.isArray(payload.episodes) ? payload.episodes : [],
         exclusions: payload.exclusions,
+        sourceFeedback: payload.sourceFeedback,
         trash: [],
       });
       const timestamp = now();
@@ -1217,6 +1356,7 @@ export function createMemoryCore(options) {
         state.entries = imported.entries;
         state.episodes = imported.episodes;
         state.exclusions = imported.exclusions;
+        state.sourceFeedback = imported.sourceFeedback;
         counts.entries.added = state.entries.length;
         counts.episodes.added = state.episodes.length;
       } else {
@@ -1228,6 +1368,7 @@ export function createMemoryCore(options) {
             duplicate.importance = Math.max(duplicate.importance || 1, incoming.importance || 1);
             duplicate.pinned = duplicate.pinned === true || incoming.pinned === true;
             duplicate.sources = mergeSources(duplicate.sources, incoming.sources || []);
+            duplicate.evidence = mergeEvidence(duplicate.evidence, incoming.evidence || []);
             if (incoming.status === "active") { duplicate.status = "active"; duplicate.lastConfirmedAt = timestamp; }
             duplicate.updatedAt = timestamp;
             counts.entries.merged += 1;
@@ -1246,6 +1387,14 @@ export function createMemoryCore(options) {
         state.exclusions.pets = state.exclusions.pets.includes("*") || imported.exclusions.pets.includes("*")
           ? ["*"]
           : [...new Set([...state.exclusions.pets, ...imported.exclusions.pets])];
+        for (const [source, record] of Object.entries(imported.sourceFeedback)) {
+          const existing = state.sourceFeedback[source] || { helpful: 0, notHelpful: 0, lastAt: null };
+          state.sourceFeedback[source] = {
+            helpful: Math.min(1000, existing.helpful + record.helpful),
+            notHelpful: Math.min(1000, existing.notHelpful + record.notHelpful),
+            lastAt: Math.max(existing.lastAt || 0, record.lastAt || 0) || null,
+          };
+        }
       }
       state.updatedAt = timestamp;
       await persist();
@@ -1295,6 +1444,9 @@ export function createMemoryCore(options) {
     recallDetailed,
     recallHybrid,
     recordFeedback,
+    recordSourceFeedback,
+    getSourceFeedback,
+    getProvenance,
     detectConflicts,
     createConsolidationCandidate,
     applyLifecycle,

@@ -413,7 +413,10 @@ async function buildHealth(core, integration, statsInput) {
       hiddenEpisodes: stats.hiddenEpisodes || 0,
       feedbackHelpful: stats.feedbackHelpful || 0,
       feedbackNotHelpful: stats.feedbackNotHelpful || 0,
+      sourceFeedbackHelpful: stats.sourceFeedbackHelpful || 0,
+      sourceFeedbackNotHelpful: stats.sourceFeedbackNotHelpful || 0,
     },
+    sourceFeedback: stats.sourceFeedback && typeof stats.sourceFeedback === "object" ? stats.sourceFeedback : {},
     store,
     snapshots,
     providers: {
@@ -466,10 +469,71 @@ function memorySnapshot(core, integration, query, options) {
   });
 }
 
+function searchCaptureEvidence(item) {
+  const meta = item && item.meta && typeof item.meta === "object" && !Array.isArray(item.meta) ? item.meta : {};
+  const source = typeof item.source === "string" ? item.source : "";
+  const evidence = {
+    source,
+    ...(typeof item.title === "string" && item.title.trim() !== "" ? { title: item.title.trim().slice(0, 200) } : {}),
+    ...(typeof item.snippet === "string" && item.snippet.trim() !== "" ? { quote: item.snippet.trim().slice(0, 500) } : {}),
+    note: "Saved from unified search",
+  };
+  const refId = source === "memory" ? meta.entryId
+    : source === "episode" ? meta.episodeId
+    : source === "timeline" ? (meta.taskId ? "task:" + meta.taskId : (meta.treeId ? "tree:" + meta.treeId : item.id))
+    : item.id;
+  if (typeof refId === "string" && refId !== "") evidence.refId = refId.slice(0, 200);
+  if (typeof item.sessionId === "string" && item.sessionId !== "") evidence.sessionId = item.sessionId.slice(0, 200);
+  if (typeof meta.sessionId === "string" && meta.sessionId !== "") evidence.sessionId = meta.sessionId.slice(0, 200);
+  if (Number.isInteger(meta.seq) && meta.seq >= 0) evidence.eventSeq = meta.seq;
+  if (typeof meta.path === "string" && meta.path !== "") evidence.path = meta.path.slice(0, 320);
+  if (Number.isInteger(meta.line) && meta.line >= 1) evidence.line = meta.line;
+  if (typeof meta.treeId === "string" && meta.treeId !== "") evidence.treeId = meta.treeId.slice(0, 100);
+  if (typeof meta.taskId === "string" && meta.taskId !== "") evidence.taskId = meta.taskId.slice(0, 100);
+  if (typeof meta.petId === "string" && meta.petId !== "") evidence.petId = meta.petId.slice(0, 100);
+  if (Number.isFinite(item.time)) evidence.time = Math.trunc(item.time);
+  return evidence;
+}
+
+async function buildWorkbench(core) {
+  const stats = await core.stats();
+  const candidates = await core.list({ statuses: ["candidate"], limit: 5 });
+  const trash = await core.listTrash({ limit: 200 });
+  const active = await core.list({ limit: 500 });
+  const conflicts = await core.detectConflicts({ limit: 50 });
+  const archiveDays = core.staleAfterDays;
+  const cutoff = archiveDays > 0 ? Date.now() - archiveDays * 24 * 60 * 60 * 1000 : 0;
+  const stale = archiveDays > 0 ? active.filter((entry) => entry.status === "active" && entry.pinned !== true && (entry.updatedAt || 0) < cutoff) : [];
+  const expiredTrash = trash.filter((record) => record.expired === true);
+  return {
+    ok: true,
+    generatedAt: Date.now(),
+    candidates: {
+      count: stats.candidate || 0,
+      items: candidates.map((entry) => ({ id: entry.id, text: clip(entry.text, 180), kind: entry.kind, scope: entry.scope, updatedAt: entry.updatedAt })),
+    },
+    conflicts: { count: conflicts.proposals.length, items: conflicts.proposals.slice(0, 3) },
+    expiredTrash: {
+      count: stats.trashExpired || 0,
+      items: expiredTrash.slice(0, 5).map((record) => ({
+        kind: record.kind, id: record.item.id, text: clip(record.item.text || record.item.userText || "", 160),
+        deletedAt: record.deletedAt, expiresAt: record.expiresAt,
+      })),
+    },
+    stale: {
+      count: stale.length,
+      archiveDays,
+      items: stale.slice(0, 5).map((entry) => ({ id: entry.id, text: clip(entry.text, 160), updatedAt: entry.updatedAt })),
+    },
+  };
+}
+
 async function handleMemoryAction(core, integration, payload, ctx, hub) {
   const action = payload && typeof payload.action === "string" ? payload.action : "";
-  if (integration && integration.healthCache && !["list", "health", "conflicts", "unified", "export"].includes(action)) integration.healthCache.value = null;
+  if (integration && integration.healthCache && !["list", "health", "conflicts", "unified", "export", "workbench", "provenance"].includes(action)) integration.healthCache.value = null;
   if (action === "health") return { ok: true, health: await getHealthSnapshot(core, integration) };
+  if (action === "workbench") return await buildWorkbench(core);
+  if (action === "provenance") return await core.getProvenance(payload && payload.id);
   if (action === "unified") {
     const sessionId = payload && typeof payload.sessionId === "string" ? payload.sessionId.trim().slice(0, 200) : "";
     const context = await resolveUnifiedContext(ctx, sessionId);
@@ -506,7 +570,12 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
   if (action === "confirm") {
     if (!payload.id || typeof payload.id !== "string") throw new MemoryCoreError("memory id is required", "INVALID_ID");
     await core.update(payload.id, { status: "active" });
-    return memorySnapshot(core, integration, "");
+    let conflictWarnings = [];
+    try {
+      const scan = await core.detectConflicts({ limit: 50 });
+      conflictWarnings = scan.proposals.filter((proposal) => proposal.entryIds.includes(payload.id));
+    } catch { conflictWarnings = []; }
+    return { ...(await memorySnapshot(core, integration, "")), conflictWarnings };
   }
   if (action === "forget") {
     if (!payload.id || typeof payload.id !== "string") throw new MemoryCoreError("memory id is required", "INVALID_ID");
@@ -535,8 +604,18 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
   }
   if (action === "bulkCandidates") {
     if (payload.decision !== "confirm" && payload.decision !== "ignore") throw new MemoryCoreError("decision must be confirm or ignore", "INVALID_DECISION");
+    const confirmedIds = payload.decision === "confirm"
+      ? (await core.list({ statuses: ["candidate"], limit: 500 })).map((entry) => entry.id)
+      : [];
     const result = await core.bulkReviewCandidates(payload.decision);
-    return { ...(await memorySnapshot(core, integration, "")), changed: result.count };
+    let conflictWarnings = [];
+    if (confirmedIds.length > 0) {
+      try {
+        const scan = await core.detectConflicts({ limit: 50 });
+        conflictWarnings = scan.proposals.filter((proposal) => proposal.entryIds.some((id) => confirmedIds.includes(id)));
+      } catch { conflictWarnings = []; }
+    }
+    return { ...(await memorySnapshot(core, integration, "")), changed: result.count, conflictWarnings };
   }
   if (action === "purgeTrash") {
     if (payload.all !== true && payload.expiredOnly !== true) throw new MemoryCoreError("purgeTrash requires all:true or expiredOnly:true", "INVALID_INPUT");
@@ -583,6 +662,58 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
     if (typeof payload.id !== "string" || payload.id.trim() === "") throw new MemoryCoreError("memory id is required", "INVALID_ID");
     const entry = await core.recordFeedback(payload.id.trim(), payload.value);
     return { ...(await memorySnapshot(core, integration, "")), feedbackResult: { id: entry.id, value: payload.value, feedback: entry.feedback } };
+  }
+  if (action === "saveSearchResult") {
+    const item = payload && payload.item && typeof payload.item === "object" ? payload.item : payload;
+    if (!item || typeof item !== "object") throw new MemoryCoreError("search result item is required", "INVALID_INPUT");
+    const source = typeof item.source === "string" ? item.source.trim().toLowerCase() : "";
+    if (!/^[a-z][a-z0-9_-]{0,39}$/.test(source)) throw new MemoryCoreError("search result source is invalid", "INVALID_SOURCE");
+    const contextSessionId = typeof payload.sessionId === "string" ? payload.sessionId.trim().slice(0, 200) : "";
+    if (contextSessionId !== "") {
+      const exclusions = await core.getExclusions();
+      if (exclusions.sessions.includes(contextSessionId)) throw new MemoryCoreError("this session is excluded from memory", "EXCLUDED");
+    }
+    const meta = item.meta && typeof item.meta === "object" && !Array.isArray(item.meta) ? item.meta : {};
+    const title = typeof item.title === "string" ? item.title.trim() : "";
+    const snippet = typeof item.snippet === "string" ? item.snippet.trim() : "";
+    let text = snippet;
+    if (title !== "" && !text.includes(title)) text = text === "" ? title : title + "\n" + text;
+    text = text.trim().slice(0, 2000);
+    if (text === "") throw new MemoryCoreError("search result has no text to save", "INVALID_TEXT");
+    const captureSource = source === "session" && typeof (item.sessionId || meta.sessionId) === "string" && (item.sessionId || meta.sessionId) !== ""
+      ? { sessionId: item.sessionId || meta.sessionId, ...(Number.isInteger(meta.seq) ? { eventSeq: meta.seq } : {}), ...(snippet !== "" ? { quote: snippet.slice(0, 500) } : {}) }
+      : source === "episode" && typeof meta.petId === "string" && meta.petId !== ""
+        ? { petId: meta.petId, ...(snippet !== "" ? { quote: snippet.slice(0, 500) } : {}) }
+        : { note: "Unified search capture (" + source + ")" };
+    const remembered = await core.remember({
+      text,
+      kind: "note",
+      ...(typeof payload.scope === "string" && payload.scope.trim() !== "" ? { scope: payload.scope } : {}),
+      importance: 3,
+      tags: ["search-capture", source],
+      pinned: false,
+      status: "candidate",
+      source: captureSource,
+      evidence: [searchCaptureEvidence({ ...item, source })],
+    });
+    if (remembered && remembered.skipped) {
+      throw new MemoryCoreError(remembered.reason === "excluded_pet" ? "this pet scope is excluded from memory" : "this session is excluded from memory", "EXCLUDED");
+    }
+    const snapshot = await memorySnapshot(core, integration, "");
+    return {
+      ...snapshot,
+      captureResult: {
+        id: remembered.entry.id,
+        created: remembered.created === true,
+        redacted: remembered.redacted === true,
+        source,
+        evidence: remembered.entry.evidence || [],
+      },
+    };
+  }
+  if (action === "sourceFeedback") {
+    const record = await core.recordSourceFeedback(payload.source, payload.value);
+    return { ok: true, sourceFeedbackResult: record, sourceFeedback: await core.getSourceFeedback() };
   }
   throw new MemoryCoreError("unknown memory action: " + action, "UNKNOWN_ACTION");
 }
@@ -657,6 +788,7 @@ export function apply(ctx, config) {
   const core = createMemoryCore({ filePath: storeFile, log, ...(config && config.trashRetentionDays !== undefined ? { trashRetentionDays: config.trashRetentionDays } : {}), ...(config && config.staleAfterDays !== undefined ? { staleAfterDays: config.staleAfterDays } : {}) });
   const hub = createMemoryHub({
     baseSearch: (payload) => runUnifiedSearch(ctx, core, payload),
+    sourceFeedback: () => core.getSourceFeedback(),
     ...(config && config.agentPolicies && typeof config.agentPolicies === "object" ? { agentPolicies: config.agentPolicies } : {}),
   });
   const integration = { petProviderId: "memory-book", petProviderRegistered: false, error: null, healthCache: { value: null, at: 0 } };
@@ -875,6 +1007,71 @@ export function apply(ctx, config) {
       return "Recorded " + (args.value === "helpful" ? "helpful" : "not helpful") + " feedback for memory " + id + " (helpful " + entry.feedback.helpful + ", not helpful " + entry.feedback.notHelpful + ").";
     },
   }), "memory-book: memory_feedback tool");
+
+  ctx.effect(() => ctx.tools.register({
+    name: "memory_provenance",
+    description: "Read a memory's provenance without changing it: evidence references (session/event, workspace path and line, Timeline task, provider result, or a derived memory reference), original source records, and consolidated originals with their current status. Use to explain where a remembered statement came from or whether its evidence is still available.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        id: { type: "string", description: "The memory id shown by memory_recall or Memory Book." },
+      },
+      required: ["id"],
+    },
+    output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+    host: "independent",
+    isConcurrencySafe: () => true,
+    async execute(args) {
+      const id = args && typeof args.id === "string" ? args.id.trim() : "";
+      if (id === "") throw new Error("memory_provenance: id must be a non-empty string");
+      const result = await core.getProvenance(id);
+      const lines = ["memory_provenance: " + result.entry.id + " · " + result.entry.status + " · " + clip(result.entry.text, 500)];
+      if (result.evidence.length === 0) lines.push("evidence: none recorded");
+      else {
+        lines.push("evidence: " + result.evidence.length);
+        for (const evidence of result.evidence) {
+          const bits = [evidence.source];
+          if (evidence.title) bits.push(clip(evidence.title, 160));
+          if (evidence.path) bits.push(evidence.path + (evidence.line ? ":" + evidence.line : ""));
+          if (evidence.sessionId) bits.push("session " + evidence.sessionId + (evidence.eventSeq !== undefined ? "#" + evidence.eventSeq : ""));
+          if (evidence.treeId) bits.push("tree " + evidence.treeId);
+          if (evidence.taskId) bits.push("task " + evidence.taskId);
+          if (evidence.petId) bits.push("pet " + evidence.petId);
+          if (evidence.refId) bits.push("ref " + evidence.refId);
+          if (evidence.resolved) bits.push("resolved " + (evidence.resolved.missing ? "missing" : evidence.resolved.status));
+          lines.push("  - " + bits.join(" · "));
+          if (evidence.quote) lines.push("    " + clip(evidence.quote, 300));
+        }
+      }
+      if (result.consolidates.length > 0) {
+        lines.push("consolidated from:");
+        for (const original of result.consolidates) lines.push("  - " + original.id + " · " + (original.missing ? "missing" : original.status) + " · " + clip(original.text || "", 200));
+      }
+      return lines.join("\n");
+    },
+  }), "memory-book: memory_provenance tool");
+
+  ctx.effect(() => ctx.tools.register({
+    name: "memory_source_feedback",
+    description: "Record whether a Memory Hub source (memory, session, workspace, timeline, episode, or an external provider) was helpful for a recent unified search. Counts are local and bounded, appear in health, and give a slight ordering preference to helpful sources in future round-robin results. Use only after the user indicates the source helped or was misleading.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        source: { type: "string", description: "The source id shown on unified search results: memory, session, workspace, timeline, episode, or a registered provider id." },
+        value: { type: "string", enum: ["helpful", "not_helpful"], description: "Whether the source was helpful or not helpful." },
+      },
+      required: ["source", "value"],
+    },
+    output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+    host: "independent",
+    isConcurrencySafe: () => true,
+    async execute(args) {
+      const record = await core.recordSourceFeedback(args && args.source, args && args.value);
+      return "Recorded " + (args.value === "helpful" ? "helpful" : "not helpful") + " feedback for source " + record.source + " (helpful " + record.helpful + ", not helpful " + record.notHelpful + ").";
+    },
+  }), "memory-book: memory_source_feedback tool");
 
   ctx.effect(() => ctx.tools.register({
     name: "memory_find_conflicts",

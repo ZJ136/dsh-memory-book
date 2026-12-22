@@ -168,6 +168,35 @@ window.__ModuleLoader__.load({
         "memory.health.feedback": "召回反馈：有帮助 {helpful} · 没帮助 {notHelpful}",
         "memory.health.refresh": "刷新健康",
         "memory.health.loading": "正在刷新健康…",
+        "memory.health.sourceFeedback": "来源级反馈：有帮助 {helpful} · 没帮助 {notHelpful}",
+        "memory.workbench.title": "待处理工作台（{count}）",
+        "memory.workbench.hint": "集中查看等待确认、潜在冲突、过期回收站和陈旧记忆；清理或归档前会保留可恢复路径。",
+        "memory.workbench.empty": "当前没有需要处理的记忆。",
+        "memory.workbench.candidates": "待确认候选：{count}",
+        "memory.workbench.conflicts": "潜在冲突：{count}",
+        "memory.workbench.expiredTrash": "过期回收站：{count}",
+        "memory.workbench.stale": "陈旧未归档（≥{days} 天）：{count}",
+        "memory.workbench.refresh": "刷新待处理",
+        "memory.workbench.refreshing": "正在刷新待处理…",
+        "memory.workbench.showConflicts": "查看冲突",
+        "memory.workbench.purgeExpired": "清理过期回收站",
+        "memory.workbench.archiveStale": "归档陈旧记忆",
+        "memory.workbench.purged": "已清理 {count} 条过期回收站记录。",
+        "memory.workbench.archived": "已归档 {count} 条陈旧记忆。",
+        "memory.conflicts.afterConfirm": "已确认，但发现 {count} 个潜在冲突，请查看下方建议。",
+        "unified.capture": "存为候选",
+        "unified.capture.saving": "正在保存候选…",
+        "unified.capture.created": "已保存为待确认候选；请在「长期记忆」里确认。",
+        "unified.capture.existing": "已合并到现有候选或记忆，并补充了证据。",
+        "unified.capture.failed": "存为候选失败，请重试。",
+        "unified.sourceFeedback.title": "来源反馈",
+        "unified.sourceFeedback.hint": "告诉回忆册这次哪个来源真正有用；有帮助的来源会在后续统一搜索的轮询顺序中略微靠前。",
+        "unified.sourceFeedback.helpful": "有帮助",
+        "unified.sourceFeedback.notHelpful": "没帮助",
+        "unified.sourceFeedback.saved": "已记录 {source} 来源反馈。",
+        "memory.evidence.title": "证据 / 溯源（{count}）",
+        "memory.evidence.consolidated": "由 {count} 条记忆整合",
+        "memory.evidence.consolidates": "原记忆：{ids}",
         "memory.feedback.helpful": "有帮助",
         "memory.feedback.notHelpful": "没帮助",
         "memory.feedback.saved": "已记录召回反馈。",
@@ -359,6 +388,35 @@ window.__ModuleLoader__.load({
         "memory.health.feedback": "Recall feedback: helpful {helpful} · not helpful {notHelpful}",
         "memory.health.refresh": "Refresh health",
         "memory.health.loading": "Refreshing health…",
+        "memory.health.sourceFeedback": "Source-level feedback: helpful {helpful} · not helpful {notHelpful}",
+        "memory.workbench.title": "Pending workbench ({count})",
+        "memory.workbench.hint": "Review candidates, potential conflicts, expired trash, and stale memories together; cleanup and archiving keep recoverable paths.",
+        "memory.workbench.empty": "There is nothing pending for this memory store.",
+        "memory.workbench.candidates": "Candidates awaiting review: {count}",
+        "memory.workbench.conflicts": "Potential conflicts: {count}",
+        "memory.workbench.expiredTrash": "Expired trash: {count}",
+        "memory.workbench.stale": "Stale and unarchived (≥{days} days): {count}",
+        "memory.workbench.refresh": "Refresh pending",
+        "memory.workbench.refreshing": "Refreshing pending…",
+        "memory.workbench.showConflicts": "Show conflicts",
+        "memory.workbench.purgeExpired": "Purge expired trash",
+        "memory.workbench.archiveStale": "Archive stale memories",
+        "memory.workbench.purged": "Purged {count} expired trash record(s).",
+        "memory.workbench.archived": "Archived {count} stale memory(ies).",
+        "memory.conflicts.afterConfirm": "Confirmed, but {count} potential conflict(s) were found; review the suggestions below.",
+        "unified.capture": "Save as candidate",
+        "unified.capture.saving": "Saving candidate…",
+        "unified.capture.created": "Saved as a candidate awaiting review; confirm it in Long-term memory.",
+        "unified.capture.existing": "Merged into an existing candidate or memory and added the evidence.",
+        "unified.capture.failed": "Could not save the candidate. Try again.",
+        "unified.sourceFeedback.title": "Source feedback",
+        "unified.sourceFeedback.hint": "Tell Memory Book which source was actually useful in this search; helpful sources get a slight ordering preference in future unified round-robin results.",
+        "unified.sourceFeedback.helpful": "Helpful",
+        "unified.sourceFeedback.notHelpful": "Not helpful",
+        "unified.sourceFeedback.saved": "Recorded feedback for the {source} source.",
+        "memory.evidence.title": "Evidence / provenance ({count})",
+        "memory.evidence.consolidated": "Consolidated from {count} memories",
+        "memory.evidence.consolidates": "Originals: {ids}",
         "memory.feedback.helpful": "Helpful",
         "memory.feedback.notHelpful": "Not helpful",
         "memory.feedback.saved": "Recall feedback recorded.",
@@ -562,6 +620,11 @@ window.__ModuleLoader__.load({
       const [memoryIntegration, setMemoryIntegration] = useState(null);
       const [memoryHealth, setMemoryHealth] = useState(null);
       const [healthLoading, setHealthLoading] = useState(false);
+      const [workbench, setWorkbench] = useState(null);
+      const [workbenchBusy, setWorkbenchBusy] = useState(false);
+      const [sourceFeedback, setSourceFeedback] = useState({});
+      const [sourceFeedbackBusy, setSourceFeedbackBusy] = useState(false);
+      const [capturingId, setCapturingId] = useState(null);
       const [exclusions, setExclusions] = useState({ sessions: [], pets: [] });
       const [memoryLoading, setMemoryLoading] = useState(false);
       const [memoryError, setMemoryError] = useState(null);
@@ -595,6 +658,7 @@ window.__ModuleLoader__.load({
       const wasOpenRef = useRef(false);
       const abortRef = useRef(null);
       const memoryAbortRef = useRef(null);
+      const workbenchAbortRef = useRef(null);
       const fileInputRef = useRef(null);
       const titleId = "dsh-memory-title-" + String(useId()).replace(/[^a-zA-Z0-9_-]/g, "");
 
@@ -603,6 +667,11 @@ window.__ModuleLoader__.load({
         abortRef.current = null;
         if (memoryAbortRef.current) memoryAbortRef.current.abort();
         memoryAbortRef.current = null;
+        if (workbenchAbortRef.current) workbenchAbortRef.current.abort();
+        workbenchAbortRef.current = null;
+        setWorkbenchBusy(false);
+        setSourceFeedbackBusy(false);
+        setCapturingId(null);
         setSearching(false);
         setUnifiedSearching(false);
         setMemoryLoading(false);
@@ -614,7 +683,7 @@ window.__ModuleLoader__.load({
         setOpen(false);
       };
 
-      useEffect(() => { return () => { if (abortRef.current) abortRef.current.abort(); if (memoryAbortRef.current) memoryAbortRef.current.abort(); }; }, []);
+      useEffect(() => { return () => { if (abortRef.current) abortRef.current.abort(); if (memoryAbortRef.current) memoryAbortRef.current.abort(); if (workbenchAbortRef.current) workbenchAbortRef.current.abort(); }; }, []);
       useEffect(() => {
         if (!open) return undefined;
         const sessions = serviceOf(host, "sessions");
@@ -694,7 +763,10 @@ window.__ModuleLoader__.load({
         if (payload.stats) setMemoryStats(payload.stats);
         if (Array.isArray(payload.episodes)) setMemoryEpisodes(payload.episodes);
         if (payload.integration) setMemoryIntegration(payload.integration);
-        if (payload.health) setMemoryHealth(payload.health);
+        if (payload.health) {
+          setMemoryHealth(payload.health);
+          if (payload.health.sourceFeedback && typeof payload.health.sourceFeedback === "object") setSourceFeedback(payload.health.sourceFeedback);
+        }
         if (payload.exclusions) setExclusions(payload.exclusions);
         if (Array.isArray(payload.trash)) setMemoryTrash(payload.trash);
         if (Number.isFinite(payload.trashRetentionDays)) setTrashRetentionDays(payload.trashRetentionDays);
@@ -801,9 +873,11 @@ window.__ModuleLoader__.load({
         setUnifiedResults(null);
         setUnifiedSearchedQuery(term);
         setUnifiedMeta(null);
+        setMemoryNotice(null);
         try {
           const payload = await callMemoryApi("unified", { query: term, limit: 30 }, controller.signal);
           if (controller.signal.aborted) return;
+          if (payload.sourceFeedback && typeof payload.sourceFeedback === "object") setSourceFeedback(payload.sourceFeedback);
           setUnifiedResults(Array.isArray(payload.items) ? payload.items : []);
           setUnifiedMeta({
             counts: payload.counts || {},
@@ -903,7 +977,13 @@ window.__ModuleLoader__.load({
         try {
           const payload = await callMemoryApi("update", { id, patch });
           applyMemorySnapshot(payload);
-          setMemoryNotice(t(noticeKey || "memory.saved"));
+          const warnings = Array.isArray(payload.conflictWarnings) ? payload.conflictWarnings : [];
+          if (warnings.length > 0) {
+            setConflicts(warnings);
+            setMemoryNotice(t("memory.conflicts.afterConfirm", { count: warnings.length }));
+          } else {
+            setMemoryNotice(t(noticeKey || "memory.saved"));
+          }
         } catch (updateError) {
           setMemoryError(t("memory.actionError"));
         } finally {
@@ -1015,7 +1095,13 @@ window.__ModuleLoader__.load({
           const payload = await callMemoryApi("bulkCandidates", { decision });
           applyMemorySnapshot(payload);
           setConfirmBulkAction(null);
-          setMemoryNotice(t(decision === "confirm" ? "memory.candidate.bulkConfirmed" : "memory.candidate.bulkIgnored", { count: payload.changed || 0 }));
+          const warnings = Array.isArray(payload.conflictWarnings) ? payload.conflictWarnings : [];
+          if (warnings.length > 0) {
+            setConflicts(warnings);
+            setMemoryNotice(t("memory.conflicts.afterConfirm", { count: warnings.length }));
+          } else {
+            setMemoryNotice(t(decision === "confirm" ? "memory.candidate.bulkConfirmed" : "memory.candidate.bulkIgnored", { count: payload.changed || 0 }));
+          }
         } catch (bulkError) {
           setMemoryError(t("memory.actionError"));
         } finally {
@@ -1127,7 +1213,10 @@ window.__ModuleLoader__.load({
         setHealthLoading(true);
         try {
           const payload = await callMemoryApi("health");
-          if (payload && payload.health) setMemoryHealth(payload.health);
+          if (payload && payload.health) {
+            setMemoryHealth(payload.health);
+            if (payload.health.sourceFeedback && typeof payload.health.sourceFeedback === "object") setSourceFeedback(payload.health.sourceFeedback);
+          }
         } catch (healthError) {
           setMemoryError(t("memory.actionError"));
         } finally {
@@ -1135,7 +1224,99 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const loadWorkbench = async () => {
+        if (workbenchAbortRef.current) workbenchAbortRef.current.abort();
+        const controller = new AbortController();
+        workbenchAbortRef.current = controller;
+        setWorkbenchBusy(true);
+        try {
+          const payload = await callMemoryApi("workbench", {}, controller.signal);
+          if (!controller.signal.aborted) setWorkbench(payload);
+        } catch (workbenchError) {
+          if (!controller.signal.aborted) setWorkbench(null);
+        } finally {
+          if (workbenchAbortRef.current === controller) {
+            workbenchAbortRef.current = null;
+            setWorkbenchBusy(false);
+          }
+        }
+      };
+
+      const purgeExpiredTrash = async () => {
+        if (memoryBusy) return;
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("purgeTrash", { expiredOnly: true });
+          applyMemorySnapshot(payload);
+          setMemoryNotice(t("memory.workbench.purged", { count: payload.removed || 0 }));
+        } catch (purgeError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const archiveStaleMemories = async () => {
+        if (memoryBusy) return;
+        const days = workbench && workbench.stale && Number.isInteger(workbench.stale.archiveDays) ? workbench.stale.archiveDays : 180;
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("lifecycle", { archiveDays: days, purgeExpiredTrash: false });
+          applyMemorySnapshot(payload);
+          setMemoryNotice(t("memory.workbench.archived", { count: payload.lifecycleResult ? payload.lifecycleResult.archived || 0 : 0 }));
+        } catch (archiveError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const submitSourceFeedback = async (source, value) => {
+        if (sourceFeedbackBusy) return;
+        setSourceFeedbackBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("sourceFeedback", { source, value });
+          if (payload.sourceFeedback && typeof payload.sourceFeedback === "object") setSourceFeedback(payload.sourceFeedback);
+          setMemoryNotice(t("unified.sourceFeedback.saved", { source: sourceLabelOf(source) }));
+        } catch (feedbackError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setSourceFeedbackBusy(false);
+        }
+      };
+
+      const saveUnifiedResult = async (item) => {
+        const itemKey = item.id || (item.source + ":" + (item.title || ""));
+        if (capturingId || memoryBusy) return;
+        setCapturingId(itemKey);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("saveSearchResult", { item });
+          applyMemorySnapshot(payload);
+          const created = payload.captureResult && payload.captureResult.created === true;
+          setMemoryNotice(t(created ? "unified.capture.created" : "unified.capture.existing"));
+        } catch (captureError) {
+          setMemoryError(t("unified.capture.failed"));
+        } finally {
+          setCapturingId(null);
+        }
+      };
+
+      useEffect(() => {
+        if (!open || tab !== "memory" || memoryEntries === null) return undefined;
+        void loadWorkbench();
+        return () => { if (workbenchAbortRef.current) { workbenchAbortRef.current.abort(); workbenchAbortRef.current = null; } };
+      }, [open, tab, memoryEntries]);
+
       const titleOf = (row) => (row && (row.displayTitle || row.title)) || t("result.fallbackTitle");
+      const sourceLabelOf = (source) => ["memory", "episode", "session", "workspace", "timeline"].includes(source) ? t("unified.source." + source) : String(source || "");
       const sourceText = (entry) => {
         const source = Array.isArray(entry.sources) ? entry.sources[0] : null;
         if (!source) return "";
@@ -1148,6 +1329,18 @@ window.__ModuleLoader__.load({
         if (!Array.isArray(entry.sources)) return "";
         const found = entry.sources.find((item) => item && typeof item.sessionId === "string" && item.sessionId !== "");
         return found ? found.sessionId : "";
+      };
+      const evidenceText = (evidence) => {
+        if (!evidence || typeof evidence !== "object") return "";
+        const bits = [evidence.source || "evidence"];
+        if (evidence.title) bits.push(shortenText(evidence.title, 80));
+        if (evidence.path) bits.push(evidence.path + (evidence.line ? ":" + evidence.line : ""));
+        if (evidence.sessionId) bits.push("session " + shortenText(evidence.sessionId, 18) + (evidence.eventSeq !== undefined ? "#" + evidence.eventSeq : ""));
+        if (evidence.treeId) bits.push("tree " + evidence.treeId);
+        if (evidence.taskId) bits.push("task " + evidence.taskId);
+        if (evidence.petId) bits.push("pet " + evidence.petId);
+        if (evidence.refId && evidence.source === "memory") bits.push("ref " + shortenText(evidence.refId, 18));
+        return bits.join(" · ");
       };
       const kindText = (kind) => t("memory.kind." + kind);
       const scopeText = (scope) => scope === "user" ? t("memory.scope.user") : scope;
@@ -1259,7 +1452,8 @@ window.__ModuleLoader__.load({
           const meta = unifiedMeta || {};
           const counts = meta.counts || {};
           const sourceInfo = meta.sources || {};
-          const sourceOrder = ["memory", "session", "workspace", "timeline", "episode"];
+          const baseSourceOrder = ["memory", "session", "workspace", "timeline", "episode"];
+          const sourceOrder = [...baseSourceOrder, ...Object.keys(counts).filter((source) => !baseSourceOrder.includes(source))];
           const notes = [];
           if (sourceInfo.workspace && sourceInfo.workspace.available && sourceInfo.workspace.root) {
             notes.push(t("unified.workspaceInfo", { root: sourceInfo.workspace.root, scanned: (meta.workspace && meta.workspace.scanned) || 0 }));
@@ -1268,17 +1462,31 @@ window.__ModuleLoader__.load({
           if (meta.errors && meta.errors.length > 0) {
             notes.push(t("unified.sourceErrors", { errors: meta.errors.map((entry) => t("unified.source." + entry.source) + ": " + entry.error).join("; ") }));
           }
+          const feedbackSources = sourceOrder.filter((source) => (counts[source] || 0) > 0);
           unifiedBody = h("div", { className: "dsh-memory-stack" },
+            memoryNotice ? h("p", { className: "dsh-memory-notice", role: "status" }, memoryNotice) : null,
             h("p", { className: "dsh-memory-section-title", role: "status", "aria-live": "polite" }, t("unified.found", { count: unifiedResults.length })),
             h("div", { className: "dsh-memory-source-counts" },
               sourceOrder.map((source) => h("span", { key: source, className: "dsh-memory-chip dsh-memory-source-chip" },
-                t("unified.source." + source) + " " + (counts[source] || 0))),
+                sourceLabelOf(source) + " " + (counts[source] || 0))),
             ),
             notes.map((line, index) => h("p", { key: "unified-note-" + index, className: "dsh-memory-scope-note" }, line)),
+            feedbackSources.length > 0 ? h("details", { className: "dsh-memory-trash" },
+              h("summary", null, t("unified.sourceFeedback.title")),
+              h("p", { className: "dsh-memory-scope-note" }, t("unified.sourceFeedback.hint")),
+              feedbackSources.map((source) => {
+                const record = sourceFeedback[source] || {};
+                return h("div", { key: "source-feedback-" + source, className: "dsh-memory-actions" },
+                  h("span", { className: "dsh-memory-chip" }, sourceLabelOf(source)),
+                  h("button", { type: "button", className: "dsh-memory-small-btn", disabled: sourceFeedbackBusy, onClick: () => void submitSourceFeedback(source, "helpful") }, t("unified.sourceFeedback.helpful") + " " + (record.helpful || 0)),
+                  h("button", { type: "button", className: "dsh-memory-small-btn", disabled: sourceFeedbackBusy, onClick: () => void submitSourceFeedback(source, "not_helpful") }, t("unified.sourceFeedback.notHelpful") + " " + (record.notHelpful || 0)),
+                );
+              }),
+            ) : null,
             h("ul", { className: "dsh-memory-results" },
               unifiedResults.map((item, index) => {
                 const itemMeta = item.meta || {};
-                const sourceLabel = t("unified.source." + item.source);
+                const sourceLabel = sourceLabelOf(item.source);
                 const metaBits = [];
                 if (item.source === "memory") {
                   if (itemMeta.kind) metaBits.push(kindText(itemMeta.kind));
@@ -1298,7 +1506,8 @@ window.__ModuleLoader__.load({
                   if (itemMeta.seq !== null && itemMeta.seq !== undefined) metaBits.push("#" + itemMeta.seq);
                 }
                 const openId = item.sessionId || itemMeta.sessionId || "";
-                return h("li", { key: item.id || (item.source + ":" + index), className: "dsh-memory-unified-item" },
+                const itemKey = item.id || (item.source + ":" + index);
+                return h("li", { key: itemKey, className: "dsh-memory-unified-item" },
                   h("div", { className: "dsh-memory-result-head" },
                     h("span", { className: "dsh-memory-chip dsh-memory-source-chip" }, sourceLabel),
                     h("span", { className: "dsh-memory-result-title" }, item.title || t("result.fallbackTitle")),
@@ -1306,9 +1515,11 @@ window.__ModuleLoader__.load({
                   ),
                   item.snippet ? h("p", { className: "dsh-memory-snippet" }, highlightText(item.snippet, unifiedSearchedQuery)) : null,
                   metaBits.length > 0 ? h("p", { className: "dsh-memory-source" }, metaBits.join(" · ")) : null,
-                  openId !== "" ? h("div", { className: "dsh-memory-actions" },
-                    h("button", { type: "button", className: "dsh-memory-small-btn", onClick: () => openSession(openId) }, t("unified.openSession")),
-                  ) : null,
+                  h("div", { className: "dsh-memory-actions" },
+                    h("button", { type: "button", className: "dsh-memory-small-btn", disabled: capturingId === itemKey || memoryBusy, onClick: () => void saveUnifiedResult(item) },
+                      capturingId === itemKey ? t("unified.capture.saving") : t("unified.capture")),
+                    openId !== "" ? h("button", { type: "button", className: "dsh-memory-small-btn", onClick: () => openSession(openId) }, t("unified.openSession")) : null,
+                  ),
                 );
               }),
             ),
@@ -1320,6 +1531,12 @@ window.__ModuleLoader__.load({
         const candidate = entry.status === "candidate";
         const source = sourceText(entry);
         const sourceSession = sourceSessionOf(entry);
+        const evidence = Array.isArray(entry.evidence) ? entry.evidence : [];
+        const consolidates = Array.isArray(entry.consolidates) ? entry.consolidates : [];
+        const evidenceSummary = [
+          evidence.length > 0 ? t("memory.evidence.title", { count: evidence.length }) : "",
+          consolidates.length > 0 ? t("memory.evidence.consolidated", { count: consolidates.length }) : "",
+        ].filter(Boolean).join(" · ");
         const forgetLabel = confirmForgetId === entry.id ? t("memory.confirmForget") : t("memory.forget");
         const cardActions = [];
         if (candidate) {
@@ -1345,6 +1562,14 @@ window.__ModuleLoader__.load({
           ),
           h("p", { className: "dsh-memory-card-text" }, entry.text),
           source === "" ? null : h("p", { className: "dsh-memory-source" }, source),
+          evidenceSummary === "" ? null : h("details", { className: "dsh-memory-trash" },
+            h("summary", null, evidenceSummary),
+            evidence.map((item, index) => h("div", { key: "evidence-" + index },
+              h("p", { className: "dsh-memory-source" }, evidenceText(item)),
+              item.quote ? h("p", { className: "dsh-memory-snippet" }, shortenText(item.quote, 280)) : null,
+            )),
+            consolidates.length > 0 ? h("p", { className: "dsh-memory-source" }, t("memory.evidence.consolidates", { ids: consolidates.join(", ") })) : null,
+          ),
           h("div", { className: "dsh-memory-actions" }, cardActions),
         );
       };
@@ -1622,6 +1847,7 @@ window.__ModuleLoader__.load({
           h("p", { className: "dsh-memory-scope-note" }, t("memory.health.snapshots", { count: snapshots.count || 0 })),
           h("p", { className: "dsh-memory-scope-note" }, t("memory.health.providers", { builtin: providers.builtin || 0, external: providers.external || 0, names: providerNames })),
           h("p", { className: "dsh-memory-scope-note" }, t("memory.health.feedback", { helpful: hs.feedbackHelpful || 0, notHelpful: hs.feedbackNotHelpful || 0 })),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.health.sourceFeedback", { helpful: hs.sourceFeedbackHelpful || 0, notHelpful: hs.sourceFeedbackNotHelpful || 0 })),
         );
       }
 
@@ -1657,12 +1883,40 @@ window.__ModuleLoader__.load({
         );
       }
 
+      let workbenchPanel = null;
+      if (workbench) {
+        const wb = workbench;
+        const candidateCount = wb.candidates && wb.candidates.count ? wb.candidates.count : 0;
+        const conflictCount = wb.conflicts && wb.conflicts.count ? wb.conflicts.count : 0;
+        const expiredCount = wb.expiredTrash && wb.expiredTrash.count ? wb.expiredTrash.count : 0;
+        const staleCount = wb.stale && wb.stale.count ? wb.stale.count : 0;
+        const pendingTotal = candidateCount + conflictCount + expiredCount + staleCount;
+        workbenchPanel = h("details", { className: "dsh-memory-trash" },
+          h("summary", null, t("memory.workbench.title", { count: pendingTotal })),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.workbench.hint")),
+          pendingTotal === 0 ? h("p", { className: "dsh-memory-status", role: "status" }, t("memory.workbench.empty")) : null,
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.workbench.candidates", { count: candidateCount })),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.workbench.conflicts", { count: conflictCount })),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.workbench.expiredTrash", { count: expiredCount })),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.workbench.stale", { count: staleCount, days: wb.stale && wb.stale.archiveDays ? wb.stale.archiveDays : staleAfterDays })),
+          h("div", { className: "dsh-memory-actions" },
+            conflictCount > 0 ? h("button", { type: "button", className: "dsh-memory-small-btn", disabled: conflictsBusy || memoryBusy, onClick: () => void findConflicts() },
+              conflictsBusy ? t("memory.conflicts.checking") : t("memory.workbench.showConflicts")) : null,
+            expiredCount > 0 ? h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => void purgeExpiredTrash() }, t("memory.workbench.purgeExpired")) : null,
+            staleCount > 0 ? h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => void archiveStaleMemories() }, t("memory.workbench.archiveStale")) : null,
+            h("button", { type: "button", className: "dsh-memory-small-btn", disabled: workbenchBusy, onClick: () => void loadWorkbench() },
+              workbenchBusy ? t("memory.workbench.refreshing") : t("memory.workbench.refresh")),
+          ),
+        );
+      }
+
       const memoryPanel = h(React.Fragment, null,
         h("div", { className: "dsh-memory-toolbar" },
           h("p", { className: "dsh-memory-stats", role: "status", "aria-live": "polite" }, statsText),
           h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: openNewMemoryForm }, t("memory.add")),
         ),
         memoryNotice ? h("p", { className: "dsh-memory-notice", role: "status" }, memoryNotice) : null,
+        workbenchPanel,
         memoryScopePanel,
         memoryForm,
         memoryBody,

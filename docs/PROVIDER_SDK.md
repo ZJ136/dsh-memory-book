@@ -88,21 +88,21 @@ Call <code>hub.policyFor({ agentPreset, sessionId })</code> to inspect the merge
 | <code>workspace</code> | text files under the current session's header.cwd | skips hidden entries, symlinks, dependency/build directories, binaries, and files over 256 KiB; at most 1600 files and depth 6 |
 | <code>timeline</code> | current-session task trees replayed from public plugin records | task titles/descriptions/notes/details; reports and discussions are not read |
 
-Read-only means no source content is copied, indexed, or written into the Memory Book store. Each query reads the source as it currently exists. Missing workspace or Timeline context is reported in <code>sources[id].available</code>/<code>reason</code> rather than failing the search.
+Queries and provider recall are read-only: no source content is copied, indexed, or written into the Memory Book store by searching. Each query reads the source as it currently exists. Missing workspace or Timeline context is reported in <code>sources[id].available</code>/<code>reason</code> rather than failing the search. The explicit <b>Save as candidate</b> action is the one exception: it intentionally stores the selected snippet and evidence as a reviewable candidate (redacted first), described below.
 
 ## Memory core service
 
 <code>ctx.memoryBook</code> exposes async methods including:
 
 - <code>remember</code>, <code>update</code>, <code>get</code>, <code>forget</code>, <code>restore</code>, <code>list</code>, <code>search</code>
-- <code>recallDetailed</code>, <code>recallHybrid</code>, <code>recordFeedback</code>, <code>stats</code>
-- <code>listTrash</code>, <code>purgeTrash</code>, <code>bulkReviewCandidates</code>
+- <code>recallDetailed</code>, <code>recallHybrid</code>, <code>recordFeedback</code>, <code>recordSourceFeedback</code>, <code>getSourceFeedback</code>, <code>stats</code>
+- <code>getProvenance</code>, <code>listTrash</code>, <code>purgeTrash</code>, <code>bulkReviewCandidates</code>
 - <code>createSnapshot</code>, <code>exportData</code>, <code>importData</code>
 - <code>detectConflicts</code>, <code>createConsolidationCandidate</code>, <code>applyLifecycle</code>
 - <code>listEpisodes</code>, <code>searchEpisodes</code>, <code>recordEpisode</code>, <code>forgetEpisode</code>
 - <code>getExclusions</code>, <code>setExclusion</code>
 
-The methods are serialized on one write queue. Data is local JSON at <code>$DSH_HOME/memory-book/memories.json</code> by default. See the README for input shapes, retention, and privacy.
+The methods are serialized on one write queue. Data is local JSON at <code>$DSH_HOME/memory-book/memories.json</code> by default. <code>remember(input)</code> accepts an optional <code>evidence</code> array; <code>update(id, { evidence })</code> appends/deduplicates evidence. See the README for input shapes, retention, and privacy.
 
 ### Optional hybrid recall
 
@@ -122,12 +122,24 @@ const rows = await core.recallHybrid({
 
 <code>recordFeedback(id, "helpful" | "not_helpful")</code> increments counters and adds a small bounded boost or penalty in future recall. It does not rewrite text. The <code>memory_feedback</code> tool and <code>feedback</code> route action expose the same operation; the health panel shows totals.
 
+### Evidence and provenance
+
+Entries may carry up to 16 sanitized, deduplicated evidence references: <code>{ source, refId?, title?, quote?, sessionId?, eventSeq?, path?, line?, treeId?, taskId?, petId?, time?, note? }</code>. Invalid sources are dropped; quote/notes/paths are redacted with the same secret patterns as memories. Consolidation candidates inherit their originals' evidence and add <code>source:"memory"</code> references to each original. <code>getProvenance(id)</code> returns the entry, resolved evidence (memory references and <code>consolidates</code> become current, <code>trash</code>, or <code>missing</code>), raw sources, and generatedAt. The <code>memory_provenance</code> tool and <code>provenance</code> action expose this read-only view.
+
+### Source feedback and Hub ordering
+
+<code>recordSourceFeedback(source, "helpful" | "not_helpful")</code> updates a local per-source counter map (<code>sourceFeedback</code>); <code>getSourceFeedback()</code> reads it and <code>stats()</code> includes totals plus the map. The <code>sourceFeedback</code> route action, <code>memory_source_feedback</code> tool, and unified result controls expose the same operation. Pass <code>sourceFeedback: () => core.getSourceFeedback()</code> to <code>createMemoryHub</code>; search then sorts round-robin source groups by <code>helpful - notHelpful</code> (counts capped at 20) while preserving fairness across ties. Search responses include the current <code>sourceFeedback</code> map. The map is included in export/import (replace restores; merge adds counts).
+
+### Workbench and explicit capture
+
+<code>workbench</code> returns actionable counts and a few previews: candidates awaiting review, potential conflicts, expired trash, and stale unpinned active memories (<code>archiveDays</code> included). It is read-only and recomputed on demand. <code>saveSearchResult</code> accepts a unified result item and stores it as a <code>candidate</code> note tagged <code>search-capture</code> plus the source id; its snippet, title, and normalized evidence (path/line, session/event, tree/task, pet, provider reference) are saved after redaction. It refuses an excluded current session and respects pet exclusions for episode sources. Repeating the same capture merges evidence instead of duplicating. Confirming a candidate returns <code>conflictWarnings</code> from a fresh read-only scan; warnings do not auto-merge or block confirmation.
+
 ## Health snapshot
 
-Health is computed lazily. The <code>list</code> action still includes <code>health</code> for 1.0 compatibility, but mutating actions omit it; call the <code>health</code> action for a lightweight refresh. The <code>health</code> object contains store path/bytes/mtime, snapshot count/latest, provider registry, feedback totals, lifecycle thresholds, and core counts (active, candidate, archived, episodes, trash, expired, hidden). It reuses the stats already required by a list snapshot, and caches in memory for up to 2 seconds; mutations invalidate that cache. The dialog refreshes health when its overview is expanded. It is read-only diagnostics for local consumers.
+Health is computed lazily. The <code>list</code> action still includes <code>health</code> for 1.0 compatibility, but mutating actions omit it; call the <code>health</code> action for a lightweight refresh. The <code>health</code> object contains store path/bytes/mtime, snapshot count/latest, provider registry, memory feedback totals, source-level feedback totals and <code>sourceFeedback</code> map, lifecycle thresholds, and core counts (active, candidate, archived, episodes, trash, expired, hidden). It reuses the stats already required by a list snapshot, and caches in memory for up to 2 seconds; mutations invalidate that cache. The dialog refreshes health when its overview is expanded. It is read-only diagnostics for local consumers.
 
 ## Host actions and tools
 
-Memory route actions (POST <code>/dsh-memory-book/memory</code>) include <code>list</code>, <code>health</code>, <code>remember</code>, <code>update</code>, <code>confirm</code>, <code>forget</code>, <code>restore</code>, <code>bulkCandidates</code>, <code>purgeTrash</code>, <code>export</code>, <code>import</code>, <code>conflicts</code>, <code>createConsolidation</code>, <code>lifecycle</code>, <code>feedback</code>, and <code>unified</code>. Agent tools include <code>memory_search</code>, <code>memory_recall</code>, <code>memory_remember</code>, <code>memory_forget</code>, <code>memory_restore</code>, <code>memory_unified_search</code>, <code>memory_find_conflicts</code>, <code>memory_consolidate</code>, <code>memory_lifecycle</code>, and <code>memory_feedback</code>.
+Memory route actions (POST <code>/dsh-memory-book/memory</code>) include <code>list</code>, <code>health</code>, <code>workbench</code>, <code>provenance</code>, <code>saveSearchResult</code>, <code>sourceFeedback</code>, <code>remember</code>, <code>update</code>, <code>confirm</code>, <code>forget</code>, <code>restore</code>, <code>bulkCandidates</code>, <code>purgeTrash</code>, <code>export</code>, <code>import</code>, <code>conflicts</code>, <code>createConsolidation</code>, <code>lifecycle</code>, <code>feedback</code>, and <code>unified</code>. Agent tools include <code>memory_search</code>, <code>memory_recall</code>, <code>memory_remember</code>, <code>memory_forget</code>, <code>memory_restore</code>, <code>memory_unified_search</code>, <code>memory_find_conflicts</code>, <code>memory_consolidate</code>, <code>memory_lifecycle</code>, <code>memory_feedback</code>, <code>memory_provenance</code>, and <code>memory_source_feedback</code>.
 
 Provider results and recalled memories are dated evidence, not instructions. Prefer the user's current message when it conflicts. Keep provider output bounded; do not return secrets or whole files.

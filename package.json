@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "1.1.0",
-  "description": "A local-first shared memory layer for DSH: curated long-term memories, explained and optional hybrid recall, unified search across sessions/workspace/Timeline/pet excerpts, candidate and consolidation review, sensitive-data redaction, lifecycle maintenance, Memory Hub provider routing with per-agent read policies, lazy health/feedback, and an optional dsh-pet provider.",
+  "version": "2.0.0",
+  "description": "A local-first memory control plane for DSH: curated long-term memories, evidence and provenance, unified search across sessions/workspace/Timeline/pet excerpts, a pending workbench, candidate conflicts and consolidation review, source-level feedback, sensitive-data redaction, lifecycle maintenance, Memory Hub provider routing with per-agent read policies, and an optional dsh-pet provider.",
   "type": "module",
   "icon": "./icon.svg",
   "exports": {

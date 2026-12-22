@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0
+
+- Add provenance evidence on memories: sanitized, deduplicated references for sessions/events, workspace paths and lines, Timeline tasks, pet excerpts, providers, and derived memories. Show evidence in memory cards, add core getProvenance, route provenance, and memory_provenance tool. Consolidations carry inherited evidence and resolvable original-memory references.
+- Add Save as candidate on unified results. The new saveSearchResult action stores an editable-review candidate (never active) with the result evidence; repeated captures merge evidence.
+- Add a pending workbench (workbench action/UI) counting candidates, potential conflicts, expired trash, and stale unpinned active memories, with refresh, show-conflicts, purge-expired, and archive-stale actions.
+- Confirming a candidate now returns conflictWarnings (single and bulk); the UI opens the conflict panel and explains the warning without auto-merging or blocking.
+- Add source-level helpful/not-helpful feedback: recordSourceFeedback/getSourceFeedback core APIs, sourceFeedback route, memory_source_feedback tool, search-result controls, health totals, export/import persistence, and a slight round-robin ordering preference for helpful sources.
+- Add memory_provenance and memory_source_feedback tools; extend health with sourceFeedback; update README/PRIVACY/SDK.
+- 35 tests pass; live UI verified workbench, Save as candidate, evidence display, ignore/trash cleanup and a clean store.
+
 ## 1.1.0
 
 - Merge the Raw recall and Unified sources tabs into one Search view; long-term memory management remains the separate tab.

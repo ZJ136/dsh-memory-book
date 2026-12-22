@@ -297,3 +297,113 @@ test("memory_search and memory_recall tools respect Memory Hub read policies", a
   assert.equal(rawBlocked.body.code, "POLICY_BLOCKED");
   assert.equal(searchCalls, 0);
 });
+
+
+test("workbench, search capture, provenance, source feedback, and confirmation conflicts form the 2.0 review loop", async (t) => {
+  const host = await makeHost(t);
+  const original = await host.core.remember({ text: "我喜欢猫", kind: "preference" });
+  const candidate = await host.core.remember({ text: "我不喜欢猫", kind: "preference", status: "candidate" });
+
+  let response = await host.route({ action: "workbench" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.candidates.count, 1);
+  assert.equal(response.body.conflicts.count, 0);
+  assert.equal(response.body.expiredTrash.count, 0);
+
+  response = await host.route({ action: "confirm", id: candidate.entry.id });
+  assert.equal(response.status, 200);
+  assert.ok(Array.isArray(response.body.conflictWarnings));
+  assert.ok(response.body.conflictWarnings.some((proposal) => proposal.entryIds.includes(candidate.entry.id) && proposal.entryIds.includes(original.entry.id)));
+  assert.equal(response.body.entries.filter((entry) => entry.status === "active" && (entry.id === candidate.entry.id || entry.id === original.entry.id)).length, 2, "a warning never auto-merges or blocks confirmation");
+
+  response = await host.route({ action: "workbench" });
+  assert.ok(response.body.conflicts.count >= 1);
+
+  const capturable = {
+    source: "workspace",
+    id: "workspace:notes.md:7",
+    title: "notes.md:7",
+    snippet: "用户喜欢薄荷茶，尤其是冰镇。",
+    time: 1234,
+    meta: { path: "notes.md", line: 7 },
+  };
+  response = await host.route({ action: "saveSearchResult", item: capturable });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.captureResult.created, true);
+  const capturedId = response.body.captureResult.id;
+  const captured = await host.core.get(capturedId);
+  assert.equal(captured.status, "candidate");
+  assert.equal(captured.tags.includes("search-capture"), true);
+  assert.ok(captured.evidence.some((evidence) => evidence.source === "workspace" && evidence.path === "notes.md" && evidence.line === 7));
+  assert.ok(captured.text.includes("薄荷茶"));
+
+  response = await host.route({ action: "saveSearchResult", item: capturable });
+  assert.equal(response.body.captureResult.created, false);
+  assert.equal((await host.core.get(capturedId)).evidence.length, 1, "capturing the same result again does not duplicate its evidence");
+
+  response = await host.route({ action: "provenance", id: capturedId });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.entry.id, capturedId);
+  assert.ok(response.body.evidence.some((evidence) => evidence.source === "workspace" && evidence.path === "notes.md"));
+  const provenanceTool = host.tools.get("memory_provenance");
+  const provenanceText = await provenanceTool.execute({ id: capturedId });
+  assert.match(provenanceText, /workspace/);
+  assert.match(provenanceText, /notes\.md:7/);
+
+  response = await host.route({ action: "sourceFeedback", source: "workspace", value: "helpful" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.sourceFeedback.workspace.helpful, 1);
+  const sourceFeedbackTool = host.tools.get("memory_source_feedback");
+  const sourceText = await sourceFeedbackTool.execute({ source: "workspace", value: "not_helpful" });
+  assert.match(sourceText, /helpful 1, not helpful 1/);
+  const health = await host.route({ action: "health" });
+  assert.equal(health.body.health.stats.sourceFeedbackHelpful, 1);
+  assert.equal(health.body.health.stats.sourceFeedbackNotHelpful, 1);
+  assert.equal(health.body.health.sourceFeedback.workspace.helpful, 1);
+  response = await host.route({ action: "sourceFeedback", source: "Bad Source", value: "helpful" });
+  assert.equal(response.status, 400);
+
+  await host.core.remember({ text: "我喜欢狗", kind: "preference" });
+  await host.core.remember({ text: "我不喜欢狗", kind: "preference", status: "candidate" });
+  response = await host.route({ action: "bulkCandidates", decision: "confirm" });
+  assert.equal(response.status, 200);
+  assert.ok(response.body.conflictWarnings.length >= 1, "bulk confirmation also reports conflicts for newly confirmed candidates");
+  assert.ok(response.body.conflictWarnings.some((proposal) => proposal.entryIds.some((id) => id === response.body.entries.find((entry) => entry.text === "我不喜欢狗").id)));
+});
+
+
+test("workbench counts stale active memories and expired trash, then reflects maintenance", async (t) => {
+  const now = Date.now();
+  const old = now - 40 * 24 * 60 * 60 * 1000;
+  const expired = now - 10 * 24 * 60 * 60 * 1000;
+  const host = await makeHost(t, async (dir) => {
+    await fs.writeFile(path.join(dir, "memories.json"), JSON.stringify({
+      version: 1,
+      entries: [
+        { id: "mem_old", text: "旧记忆", kind: "fact", scope: "user", status: "active", createdAt: old, updatedAt: old },
+        { id: "mem_pinned", text: "置顶旧记忆", kind: "fact", scope: "user", status: "active", pinned: true, createdAt: old, updatedAt: old },
+        { id: "mem_candidate", text: "待确认候选", kind: "fact", scope: "user", status: "candidate", createdAt: now, updatedAt: now },
+      ],
+      episodes: [],
+      exclusions: { sessions: [], pets: [] },
+      trash: [{ kind: "entry", item: { id: "mem_trashed", text: "回收站旧条目", kind: "fact", scope: "user", status: "active" }, deletedAt: expired, expiresAt: expired }],
+      sourceFeedback: {},
+    }), "utf8");
+  }, { staleAfterDays: 30 });
+
+  let response = await host.route({ action: "workbench" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.candidates.count, 1);
+  assert.equal(response.body.stale.count, 1, "only unpinned stale active memories are actionable");
+  assert.equal(response.body.stale.archiveDays, 30);
+  assert.equal(response.body.expiredTrash.count, 1);
+
+  response = await host.route({ action: "purgeTrash", expiredOnly: true });
+  assert.equal(response.body.removed, 1);
+  response = await host.route({ action: "lifecycle", archiveDays: 30, purgeExpiredTrash: false });
+  assert.equal(response.body.lifecycleResult.archived, 1);
+  response = await host.route({ action: "workbench" });
+  assert.equal(response.body.stale.count, 0);
+  assert.equal(response.body.expiredTrash.count, 0);
+  assert.equal(response.body.candidates.count, 1);
+});
