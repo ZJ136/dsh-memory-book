@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0
+
+- Add an opt-in read-only dsh-pet affect pilot: with recallBudget.affectLimit > 0 the pet provider reads its own pet:<petId> affect records and appends a separate, bounded feelings block for already-recalled memories. Defaults to 0 (off); maxAffectChars defaults to 280.
+- Respect pet pause/exclusion for affect: paused or wildcard-paused pets receive no affect context, new affect writes with owner pet:<id> are rejected with EXCLUDED, and existing markers are preserved.
+- Keep factual memory untouched: pet affect never changes recall selection/order, memory text, stats, workbench, or conflicts; it only adds expression context after the factual evidence block.
+- Add ownerForPet helper and pet-affect tests; 45 tests pass. dsh-pet 0.4.14 exposes recall/capture/generate only, so no native pet affect write hook exists yet; pet affect can be pre-seeded through the Host markAffect API.
+
 ## 3.0.0
 
 - Add memory-affect.js and the separate ctx.memoryAffect service facade (also exported as ./affect): owner-required mark/list/clearOwn, getContext (current session plus owner-wide persona markers), forgetOwn, pruneExpired, and summary. It never exposes a cross-owner or global clear to agents.

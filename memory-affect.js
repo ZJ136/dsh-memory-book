@@ -19,6 +19,13 @@ export function ownerForAgentPreset(agentPreset) {
   return "persona:preset-" + (encoded || "default");
 }
 
+export function ownerForPet(petId) {
+  const raw = typeof petId === "string" ? petId.trim() : "";
+  if (raw === "") return null;
+  const owner = "pet:" + raw;
+  return OWNER_PATTERN.test(owner) ? owner : null;
+}
+
 export function createMemoryAffectService(core) {
   if (!core || typeof core.markAffect !== "function" || typeof core.listAffect !== "function" || typeof core.getAffectSummary !== "function") {
     throw new TypeError("createMemoryAffectService requires a Memory Book core with affect methods");

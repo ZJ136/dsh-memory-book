@@ -7,10 +7,11 @@
  * explicit "remember ..." memories plus a small set of unconfirmed candidates.
  */
 import { extractExplicitMemory, extractCandidateMemories } from "./memory-core.js";
+import { createMemoryAffectService, ownerForPet } from "./memory-affect.js";
 
 const KIND_LABELS = { fact: "事实", preference: "偏好", relation: "关系", event: "事件", promise: "约定", note: "备注" };
 
-export const DEFAULT_RECALL_BUDGET = Object.freeze({ memoryLimit: 5, episodeLimit: 2, maxChars: 2600, maxMemoryChars: 320, maxEpisodeChars: 220 });
+export const DEFAULT_RECALL_BUDGET = Object.freeze({ memoryLimit: 5, episodeLimit: 2, maxChars: 2600, maxMemoryChars: 320, maxEpisodeChars: 220, affectLimit: 0, maxAffectChars: 280 });
 
 export function normalizeRecallBudget(value) {
   const input = value && typeof value === "object" ? value : {};
@@ -21,6 +22,8 @@ export function normalizeRecallBudget(value) {
     maxChars: int(input.maxChars, DEFAULT_RECALL_BUDGET.maxChars, 200, 12000),
     maxMemoryChars: int(input.maxMemoryChars, DEFAULT_RECALL_BUDGET.maxMemoryChars, 80, 1000),
     maxEpisodeChars: int(input.maxEpisodeChars, DEFAULT_RECALL_BUDGET.maxEpisodeChars, 80, 1000),
+    affectLimit: int(input.affectLimit, DEFAULT_RECALL_BUDGET.affectLimit, 0, 10),
+    maxAffectChars: int(input.maxAffectChars, DEFAULT_RECALL_BUDGET.maxAffectChars, 80, 1200),
   };
 }
 
@@ -58,6 +61,27 @@ export function formatPetEvidence(memories, episodes, recallBudget) {
   return block;
 }
 
+export function formatPetAffectContext(memories, affectRecords, recallBudget) {
+  const budget = normalizeRecallBudget(recallBudget);
+  if (budget.affectLimit <= 0 || !Array.isArray(memories) || !Array.isArray(affectRecords)) return "";
+  const byId = new Map(memories.map((entry) => [entry.id, entry]));
+  const visible = affectRecords
+    .filter((record) => record && record.targetType === "memory" && byId.has(record.targetId))
+    .slice(0, budget.affectLimit);
+  if (visible.length === 0) return "";
+  const parts = ["以下是你自己对已经回忆起的某些记忆的情感标记。它们只代表你的感受和表达优先级，不是关于用户的新事实，也不会改变事实检索；与用户当前说法冲突时，以用户为准。"];
+  for (const record of visible) {
+    const memory = byId.get(record.targetId);
+    const bits = ["你的重视度 " + record.salience + "/5"];
+    if (Array.isArray(record.tags) && record.tags.length > 0) bits.push("标签：" + record.tags.join("、"));
+    if (record.note) bits.push("备注：" + clip(record.note, 120));
+    parts.push("- 对「" + clip(memory.text, budget.maxMemoryChars) + "」：" + bits.join("；"));
+  }
+  let blockText = parts.join("\n");
+  if (blockText.length > budget.maxAffectChars) blockText = blockText.slice(0, budget.maxAffectChars - 1) + "…";
+  return blockText;
+}
+
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -71,6 +95,7 @@ export function createPetMemoryProvider(options) {
   const timeoutMs = Number.isFinite(opts.timeoutMs) ? opts.timeoutMs : 5000;
   const log = opts.log || null;
   const recallBudget = normalizeRecallBudget(opts.recallBudget);
+  const affectService = opts.affectService || createMemoryAffectService(core);
 
   async function rememberSafely(input) {
     try { return await core.remember(input); }
@@ -93,8 +118,25 @@ export function createPetMemoryProvider(options) {
     ]);
     if (signal && signal.aborted) return undefined;
     if (memories.length === 0 && episodes.length === 0) return undefined;
-    const evidence = formatPetEvidence(memories, episodes, recallBudget);
-    return { ...req.prepared, userText: evidence + "\n\n" + req.prepared.userText };
+    let affectRecords = [];
+    if (petId !== "" && recallBudget.affectLimit > 0 && memories.length > 0) {
+      try {
+        const exclusions = await core.getExclusions();
+        const paused = exclusions.pets.includes("*") || exclusions.pets.includes(petId);
+        const owner = ownerForPet(petId);
+        if (!paused && owner !== null) {
+          const context = await affectService.getContext({ owner });
+          affectRecords = context.records;
+        }
+      } catch (error) {
+        if (log && typeof log.warn === "function") log.warn("[memory-book] pet affect context skipped: " + errorMessage(error));
+      }
+    }
+    if (signal && signal.aborted) return undefined;
+    const blocks = [formatPetEvidence(memories, episodes, recallBudget)];
+    const affectBlock = formatPetAffectContext(memories, affectRecords, recallBudget);
+    if (affectBlock !== "") blocks.push(affectBlock);
+    return { ...req.prepared, userText: blocks.join("\n\n") + "\n\n" + req.prepared.userText };
   }
 
   async function capture(turn) {

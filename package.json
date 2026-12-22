@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "3.0.0",
-  "description": "A local-first memory control plane for DSH: curated long-term memories with evidence/provenance, a pending workbench, unified search, candidate/consolidation review, source-level feedback, redaction/lifecycle, Memory Hub routing with per-agent read policies, an optional dsh-pet provider, and a separate affect partition plus agent-facing affect tools and owner-scoped service that leave factual memory untouched.",
+  "version": "3.1.0",
+  "description": "A local-first memory control plane for DSH: curated long-term memories with evidence/provenance, unified search, candidate/consolidation review, feedback, redaction/lifecycle, Memory Hub policies, an optional dsh-pet provider with an opt-in read-only pet affect context, and a separate affect partition with owner-scoped tools — factual memory stays untouched by affect.",
   "type": "module",
   "icon": "./icon.svg",
   "exports": {

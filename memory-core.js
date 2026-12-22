@@ -823,6 +823,7 @@ export function createMemoryCore(options) {
       if (!input || typeof input !== "object") throw new MemoryCoreError("affect input must be an object", "INVALID_INPUT");
       const owner = normalizeAffectOwner(input.owner);
       if (owner === "") throw new MemoryCoreError("affect owner must match [A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", "INVALID_OWNER");
+      if (owner.startsWith("pet:") && owner.length > 4 && isPetExcluded(owner.slice(4))) throw new MemoryCoreError("this pet is paused in Memory Book", "EXCLUDED");
       const sessionId = typeof input.sessionId === "string" && input.sessionId.trim() !== "" ? input.sessionId.trim().slice(0, 200) : undefined;
       const targetType = input.targetType === undefined ? (input.targetId !== undefined ? "memory" : "persona") : input.targetType;
       if (!AFFECT_TARGET_TYPES.includes(targetType)) throw new MemoryCoreError("affect targetType must be memory, persona, or session", "INVALID_TARGET_TYPE");
