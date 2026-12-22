@@ -120,6 +120,26 @@ function normalizeTags(value) {
   return result;
 }
 
+const AFFECT_TARGET_TYPES = ["memory", "persona", "session"];
+
+function normalizeAffectOwner(value) {
+  if (typeof value !== "string") return "";
+  const owner = value.trim();
+  return /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(owner) ? owner : "";
+}
+
+function normalizeAffectTags(value) {
+  const list = Array.isArray(value) ? value : (value === undefined || value === null ? [] : [value]);
+  return normalizeTags(list.map((item) => (typeof item === "string" ? sanitizeText(item) : item))).slice(0, 8);
+}
+
+function normalizeAffectSalience(value, fallback) {
+  if (value === undefined || value === null || value === "") return fallback === undefined ? 3 : fallback;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback === undefined ? 3 : fallback;
+  return Math.max(1, Math.min(5, Math.round(number)));
+}
+
 function cleanSource(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const source = {};
@@ -392,7 +412,34 @@ export function createMemoryCore(options) {
 
   function emptyState() {
     const timestamp = now();
-    return { version: 1, createdAt: timestamp, updatedAt: timestamp, entries: [], episodes: [], exclusions: { sessions: [], pets: [] }, trash: [], sourceFeedback: {} };
+    return { version: 1, createdAt: timestamp, updatedAt: timestamp, entries: [], episodes: [], exclusions: { sessions: [], pets: [] }, trash: [], sourceFeedback: {}, affect: [] };
+  }
+
+  function sanitizeAffectRecord(record) {
+    if (!record || typeof record !== "object" || typeof record.id !== "string" || record.id.trim() === "") return null;
+    const owner = normalizeAffectOwner(record.owner);
+    if (owner === "") return null;
+    const sessionId = typeof record.sessionId === "string" && record.sessionId.trim() !== "" ? record.sessionId.trim().slice(0, 200) : undefined;
+    let targetType = AFFECT_TARGET_TYPES.includes(record.targetType) ? record.targetType : (typeof record.targetId === "string" && record.targetId.trim() !== "" ? "memory" : "persona");
+    let targetId = typeof record.targetId === "string" && record.targetId.trim() !== "" ? record.targetId.trim().slice(0, 200) : undefined;
+    if (targetType === "session" && !targetId && sessionId) targetId = sessionId;
+    if (targetType === "memory" && !targetId) return null;
+    const createdAt = Number.isFinite(record.createdAt) ? record.createdAt : now();
+    const updatedAt = Number.isFinite(record.updatedAt) ? record.updatedAt : createdAt;
+    const note = typeof record.note === "string" && record.note.trim() !== "" ? clipString(sanitizeText(record.note), 500) : undefined;
+    return {
+      id: record.id.trim().slice(0, 100),
+      owner,
+      ...(sessionId ? { sessionId } : {}),
+      targetType,
+      ...(targetId ? { targetId } : {}),
+      salience: normalizeAffectSalience(record.salience, 3),
+      tags: normalizeAffectTags(record.tags),
+      ...(note ? { note } : {}),
+      createdAt,
+      updatedAt,
+      ...(Number.isFinite(record.expiresAt) ? { expiresAt: Math.trunc(record.expiresAt) } : {}),
+    };
   }
 
   function sanitizeTrashItem(item) {
@@ -457,6 +504,8 @@ export function createMemoryCore(options) {
         lastAt: Number.isFinite(record.lastAt) ? record.lastAt : null,
       };
     }
+    const affect = Array.isArray(parsed.affect) ? parsed.affect : [];
+    next.affect = affect.map(sanitizeAffectRecord).filter(Boolean).filter((record) => record.targetType !== "memory" || next.entries.some((entry) => entry.id === record.targetId)).slice(-1000);
     const trash = Array.isArray(parsed.trash) ? parsed.trash : [];
     next.trash = trash
       .filter((item) => item && typeof item === "object" && (item.kind === "entry" || item.kind === "episode") && item.item && typeof item.item === "object" && typeof item.item.id === "string")
@@ -525,6 +574,14 @@ export function createMemoryCore(options) {
 
   function visibleEntries(entries) {
     return entries.filter((entry) => !isEntryExcluded(entry));
+  }
+
+  function removeAffectForMemories(ids) {
+    const set = new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string" && id !== ""));
+    if (set.size === 0 || !Array.isArray(state.affect) || state.affect.length === 0) return 0;
+    const before = state.affect.length;
+    state.affect = state.affect.filter((record) => !(record.targetType === "memory" && set.has(record.targetId)));
+    return before - state.affect.length;
   }
 
   function retireConsolidated(entry, timestamp) {
@@ -710,6 +767,7 @@ export function createMemoryCore(options) {
       const index = state.entries.findIndex((entry) => entry.id === id);
       if (index < 0) return null;
       const [removed] = state.entries.splice(index, 1);
+      removeAffectForMemories([id]);
       const timestamp = now();
       state.trash.push({ kind: "entry", item: removed, deletedAt: timestamp, expiresAt: timestamp + trashRetentionMs });
       state.trash = state.trash.slice(-500);
@@ -754,6 +812,136 @@ export function createMemoryCore(options) {
         consolidates,
         generatedAt: now(),
       };
+    });
+  }
+
+  async function markAffect(input) {
+    return serial(async () => {
+      await ensureLoaded();
+      if (!input || typeof input !== "object") throw new MemoryCoreError("affect input must be an object", "INVALID_INPUT");
+      const owner = normalizeAffectOwner(input.owner);
+      if (owner === "") throw new MemoryCoreError("affect owner must match [A-Za-z0-9][A-Za-z0-9_.:-]{0,79}", "INVALID_OWNER");
+      const sessionId = typeof input.sessionId === "string" && input.sessionId.trim() !== "" ? input.sessionId.trim().slice(0, 200) : undefined;
+      const targetType = input.targetType === undefined ? (input.targetId !== undefined ? "memory" : "persona") : input.targetType;
+      if (!AFFECT_TARGET_TYPES.includes(targetType)) throw new MemoryCoreError("affect targetType must be memory, persona, or session", "INVALID_TARGET_TYPE");
+      let targetId = typeof input.targetId === "string" && input.targetId.trim() !== "" ? input.targetId.trim().slice(0, 200) : undefined;
+      if (targetType === "session" && !targetId && sessionId) targetId = sessionId;
+      if (targetType === "memory") {
+        if (!targetId) throw new MemoryCoreError("memory affect requires targetId", "INVALID_TARGET");
+        const target = findEntry(targetId);
+        if (!target || isEntryExcluded(target)) throw new MemoryCoreError("memory not found: " + targetId, "NOT_FOUND");
+      }
+      if (targetType === "session" && !targetId) throw new MemoryCoreError("session affect requires targetId or sessionId", "INVALID_TARGET");
+      if (sessionId && state.exclusions.sessions.includes(sessionId)) throw new MemoryCoreError("this session is excluded from memory", "EXCLUDED");
+      if (targetType === "session" && targetId && state.exclusions.sessions.includes(targetId)) throw new MemoryCoreError("this session is excluded from memory", "EXCLUDED");
+      const timestamp = now();
+      const existing = state.affect.find((record) => record.owner === owner && (record.sessionId || "") === (sessionId || "") && record.targetType === targetType && (record.targetId || "") === (targetId || ""));
+      const salience = input.salience !== undefined ? normalizeAffectSalience(input.salience, existing ? existing.salience : 3) : (existing ? existing.salience : 3);
+      const tags = input.tags !== undefined ? normalizeAffectTags(input.tags) : (existing ? existing.tags : []);
+      let note = existing && existing.note ? existing.note : undefined;
+      if (input.note !== undefined) {
+        const normalized = typeof input.note === "string" ? clipString(sanitizeText(input.note), 500) : "";
+        note = normalized === "" ? undefined : normalized;
+      }
+      let expiresAt = existing && Number.isFinite(existing.expiresAt) ? existing.expiresAt : undefined;
+      if (input.expiresAt !== undefined) {
+        if (input.expiresAt === null || input.expiresAt === "") expiresAt = undefined;
+        else if (Number.isFinite(Number(input.expiresAt))) expiresAt = Math.trunc(Number(input.expiresAt));
+        else throw new MemoryCoreError("affect expiresAt must be a timestamp or null", "INVALID_EXPIRES");
+      }
+      const record = existing || {
+        id: "aff_" + randomUUID(),
+        owner,
+        ...(sessionId ? { sessionId } : {}),
+        targetType,
+        ...(targetId ? { targetId } : {}),
+        createdAt: timestamp,
+      };
+      record.salience = salience;
+      record.tags = tags;
+      if (note === undefined) delete record.note; else record.note = note;
+      if (expiresAt === undefined) delete record.expiresAt; else record.expiresAt = expiresAt;
+      record.updatedAt = timestamp;
+      if (!existing) state.affect.push(record);
+      if (state.affect.length > 1000) {
+        state.affect.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+        state.affect = state.affect.slice(-1000);
+      }
+      state.updatedAt = timestamp;
+      await persist();
+      return { record: structuredClone(record), created: !existing };
+    });
+  }
+
+  async function listAffect(options) {
+    return serial(async () => {
+      await ensureLoaded();
+      const opt = options || {};
+      const timestamp = now();
+      return state.affect
+        .filter((record) => {
+          if (opt.includeExpired !== true && Number.isFinite(record.expiresAt) && record.expiresAt <= timestamp) return false;
+          if (typeof opt.owner === "string" && record.owner !== opt.owner) return false;
+          if (typeof opt.sessionId === "string" && (record.sessionId || "") !== opt.sessionId) return false;
+          if (typeof opt.targetId === "string" && (record.targetId || "") !== opt.targetId) return false;
+          if (typeof opt.targetType === "string" && record.targetType !== opt.targetType) return false;
+          return true;
+        })
+        .sort((a, b) => (b.salience || 0) - (a.salience || 0) || (b.updatedAt || 0) - (a.updatedAt || 0))
+        .map((record) => structuredClone(record));
+    });
+  }
+
+  async function forgetAffect(id) {
+    return serial(async () => {
+      await ensureLoaded();
+      if (typeof id !== "string" || id === "") throw new MemoryCoreError("affect id is required", "INVALID_ID");
+      const index = state.affect.findIndex((record) => record.id === id);
+      if (index < 0) return null;
+      const [removed] = state.affect.splice(index, 1);
+      state.updatedAt = now();
+      await persist();
+      return structuredClone(removed);
+    });
+  }
+
+  async function clearAffect(options) {
+    return serial(async () => {
+      await ensureLoaded();
+      const opt = options || {};
+      const hasFilter = typeof opt.owner === "string" || typeof opt.sessionId === "string" || typeof opt.targetId === "string" || typeof opt.targetType === "string";
+      if (opt.all !== true && !hasFilter) throw new MemoryCoreError("clearAffect requires all:true or a filter", "INVALID_INPUT");
+      const before = state.affect.length;
+      state.affect = state.affect.filter((record) => {
+        if (opt.all === true) return false;
+        if (typeof opt.owner === "string" && record.owner !== opt.owner) return true;
+        if (typeof opt.sessionId === "string" && (record.sessionId || "") !== opt.sessionId) return true;
+        if (typeof opt.targetId === "string" && (record.targetId || "") !== opt.targetId) return true;
+        if (typeof opt.targetType === "string" && record.targetType !== opt.targetType) return true;
+        return false;
+      });
+      const removed = before - state.affect.length;
+      if (removed > 0) {
+        state.updatedAt = now();
+        await persist();
+      }
+      return { removed, remaining: state.affect.length };
+    });
+  }
+
+  async function getAffectSummary() {
+    return serial(async () => {
+      await ensureLoaded();
+      const timestamp = now();
+      let active = 0;
+      let expired = 0;
+      const byOwner = {};
+      for (const record of state.affect) {
+        if (Number.isFinite(record.expiresAt) && record.expiresAt <= timestamp) { expired += 1; continue; }
+        active += 1;
+        byOwner[record.owner] = (byOwner[record.owner] || 0) + 1;
+      }
+      return { total: state.affect.length, active, expired, byOwner };
     });
   }
 
@@ -847,16 +1035,24 @@ export function createMemoryCore(options) {
       const opt = options || {};
       const timestamp = now();
       let removed = 0;
+      let removedIds = [];
       if (opt.all === true) {
         removed = state.trash.length;
+        removedIds = state.trash.map((record) => record.item && record.item.id).filter(Boolean);
         state.trash = [];
       } else if (opt.expiredOnly === true) {
         const before = state.trash.length;
-        state.trash = state.trash.filter((record) => (record.expiresAt || 0) > timestamp);
+        const kept = [];
+        for (const record of state.trash) {
+          if ((record.expiresAt || 0) > timestamp) kept.push(record);
+          else if (record.item && record.item.id) removedIds.push(record.item.id);
+        }
+        state.trash = kept;
         removed = before - state.trash.length;
       } else {
         throw new MemoryCoreError("purgeTrash requires all:true or expiredOnly:true", "INVALID_INPUT");
       }
+      removeAffectForMemories(removedIds);
       state.updatedAt = timestamp;
       await persist();
       return { removed, remaining: state.trash.length };
@@ -1288,6 +1484,7 @@ export function createMemoryCore(options) {
         const ids = new Set(candidates.map((entry) => entry.id));
         for (const entry of candidates) state.trash.push({ kind: "entry", item: entry, deletedAt: timestamp, expiresAt: timestamp + trashRetentionMs });
         state.entries = state.entries.filter((entry) => !ids.has(entry.id));
+        removeAffectForMemories([...ids]);
         state.trash = state.trash.slice(-500);
       }
       state.updatedAt = timestamp;
@@ -1329,6 +1526,7 @@ export function createMemoryCore(options) {
         episodes: structuredClone(state.episodes),
         exclusions: { sessions: state.exclusions.sessions.slice(), pets: state.exclusions.pets.slice() },
         sourceFeedback: structuredClone(state.sourceFeedback || {}),
+        affect: structuredClone(state.affect || []),
       };
       if (opt.includeTrash === true) data.trash = structuredClone(state.trash);
       return data;
@@ -1347,18 +1545,21 @@ export function createMemoryCore(options) {
         episodes: Array.isArray(payload.episodes) ? payload.episodes : [],
         exclusions: payload.exclusions,
         sourceFeedback: payload.sourceFeedback,
+        affect: payload.affect,
         trash: [],
       });
       const timestamp = now();
       const snapshotPath = opt.snapshot === false ? null : await writeSnapshot("pre-import-" + mode);
-      const counts = { entries: { added: 0, merged: 0, skipped: 0 }, episodes: { added: 0, skipped: 0 } };
+      const counts = { entries: { added: 0, merged: 0, skipped: 0 }, episodes: { added: 0, skipped: 0 }, affect: { added: 0, skipped: 0 } };
       if (mode === "replace") {
         state.entries = imported.entries;
         state.episodes = imported.episodes;
         state.exclusions = imported.exclusions;
         state.sourceFeedback = imported.sourceFeedback;
+        state.affect = imported.affect;
         counts.entries.added = state.entries.length;
         counts.episodes.added = state.episodes.length;
+        counts.affect.added = state.affect.length;
       } else {
         for (const incoming of imported.entries) {
           if (state.entries.some((entry) => entry.id === incoming.id)) { counts.entries.skipped += 1; continue; }
@@ -1383,6 +1584,15 @@ export function createMemoryCore(options) {
           counts.episodes.added += 1;
         }
         state.episodes = state.episodes.slice(-MAX_EPISODES);
+        const affectKeys = new Set(state.affect.map((record) => JSON.stringify([record.owner, record.sessionId || "", record.targetType, record.targetId || ""])));
+        for (const incoming of imported.affect) {
+          const key = JSON.stringify([incoming.owner, incoming.sessionId || "", incoming.targetType, incoming.targetId || ""]);
+          if (state.affect.some((record) => record.id === incoming.id) || affectKeys.has(key)) { counts.affect.skipped += 1; continue; }
+          state.affect.push(incoming);
+          affectKeys.add(key);
+          counts.affect.added += 1;
+        }
+        state.affect = state.affect.slice(-1000);
         state.exclusions.sessions = [...new Set([...state.exclusions.sessions, ...imported.exclusions.sessions])];
         state.exclusions.pets = state.exclusions.pets.includes("*") || imported.exclusions.pets.includes("*")
           ? ["*"]
@@ -1425,6 +1635,9 @@ export function createMemoryCore(options) {
         if (excluded) current.add(value); else current.delete(value);
         state.exclusions[key] = [...current];
       }
+      if (kind === "session" && excluded && Array.isArray(state.affect)) {
+        state.affect = state.affect.filter((record) => record.sessionId !== value && !(record.targetType === "session" && record.targetId === value));
+      }
       state.updatedAt = now();
       await persist();
       return { sessions: state.exclusions.sessions.slice(), pets: state.exclusions.pets.slice() };
@@ -1447,6 +1660,11 @@ export function createMemoryCore(options) {
     recordSourceFeedback,
     getSourceFeedback,
     getProvenance,
+    markAffect,
+    listAffect,
+    forgetAffect,
+    clearAffect,
+    getAffectSummary,
     detectConflicts,
     createConsolidationCandidate,
     applyLifecycle,

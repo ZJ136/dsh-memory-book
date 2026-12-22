@@ -2,7 +2,7 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 2.0.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 2.1.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
@@ -21,6 +21,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **搜索存为候选**：统一搜索每条结果可「存为候选」；保存的是待确认候选，包含来源片段和证据，重复保存会去重合并，不会自动生效。
 - **确认前冲突提示**：单条或批量确认候选后检查并返回 `conflictWarnings`；界面打开冲突面板提示，不阻止确认也不自动合并。
 - **来源级反馈**：统一搜索结果可按来源记录有帮助/没帮助；`memory_source_feedback` 工具或结果面板记录，计数进入健康统计，并让有帮助的来源在后续轮询顺序中略微靠前。
+- **独立情感分区（2.1）**：store 顶层 `affect` 与 entries 完全分离；角色/智能体可按 owner（可带 session）给记忆或角色/会话写 `salience`、tags、备注与可选过期时间。它不改写记忆的 importance/pinned/status，也不进入召回、冲突、工作台或记忆统计；忘记记忆会级联清理对应标记。UI 的「情感分区」可查看、移除标记与两段式清空。
 - **冲突与整合**：启发式检查同作用域同类型 active 记忆的相反表述、数值不同、近似重复、主题重叠；可生成待确认的整合候选，确认后原记忆移入回收站（可恢复）。
 - **隐私与生命周期**：高置信度敏感令牌在写入、编辑、宠物片段、来源引用和旧数据加载时自动脱敏；可清理过期回收站，并把过久未更新的未置顶 active 记忆归档（默认 180 天，可配置 `staleAfterDays`）。
 - **可选混合召回**：`recallHybrid` 接受 `queryVector`、`vectors` 或异步 `embed(text)` 回调，将词法分与向量余弦加权；无向量或嵌入失败时回退词法。
@@ -57,6 +58,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **健康概览**：折叠区展开时按需刷新，显示 store 路径/大小、生效/候选/归档/片段/回收站计数、快照数、内置/外部 provider、记忆反馈与来源级反馈合计。
 - **召回反馈**：生效记忆卡片的「有帮助 / 没帮助」按钮（或 `memory_feedback`）记录反馈；有帮助会小幅提升、没帮助会小幅降低后续排序，不会改写文本。
 - **来源反馈**：在「搜索」结果下方的「来源反馈」折叠区按来源点「有帮助 / 没帮助」；记录会写入本地并进入健康统计，有帮助的来源在后续统一搜索中略靠前。
+- **情感分区**：回忆册顶部有并列的第三个标签「情感分区」，不是长期记忆里的折叠区。它显示 owner、角色优先级（`salience`）、标签、备注、目标记忆预览与有效期；可移除单条标记，或两段式清空全部分区。这里的「角色优先级」不是记忆 `importance`，不会改变召回、冲突、工作台或统计。智能体写入通过 `markAffect` 等 API 完成；本版先不绑定具体角色工具。
 - 底部显示 dsh-pet provider 是否接入。
 
 ### 排除规则
@@ -119,9 +121,17 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - store 顶层新增 `trash` 数组：`{ kind: "entry" | "episode", item, deletedAt, expiresAt }`。`forget` / `forgetEpisode` 不再立即删除，而是移入这里；默认保留 30 天（配置 `trashRetentionDays`）。
 - `restore(id)` 恢复条目或片段；若已有同作用域同文本的 active/candidate 记忆，会合并来源与标签；已存在的片段会去重。恢复后从 trash 移除。
 - `purgeTrash({ expiredOnly: true })` 只清理过期项，`purgeTrash({ all: true })` 清空回收站。到期不会自动删除，需显式清理。
-- `exportData({ includeTrash? })` 返回格式 `memory-book-export`；`importData(payload, { mode: "merge" | "replace" })` 会先校验并保存快照。导入合并按 id、作用域+文本和 `petId+ts` 去重，来源反馈计数相加；替换 entries/episodes/exclusions/sourceFeedback，保留本地回收站。
+- `exportData({ includeTrash? })` 返回格式 `memory-book-export`；`importData(payload, { mode: "merge" | "replace" })` 会先校验并保存快照。导入合并按 id、作用域+文本和 `petId+ts` 去重，来源反馈计数相加；替换 entries/episodes/exclusions/sourceFeedback/affect，保留本地回收站。affect 单独导入，替换时恢复、合并时只补充不重复的记录。
 - 快照写到 store 同目录的 `<store>-snapshots/`，保留最近 20 个；每次导入（除非 `snapshot:false`）也会创建快照。
 - store 顶层 `sourceFeedback` 是按来源聚合的 `{ helpful, notHelpful, lastAt }` 本地计数（最多 64 个来源，计数上限 1000）。导出会包含它，导入按替换或合并处理；有帮助/没帮助反馈不写回原始来源。
+
+### 情感分区（affect，与记忆隔离）
+
+- store 顶层 `affect: []`，与 `entries` 完全分开。记录字段：`id`（`aff_` 前缀）、`owner`（角色/智能体 id，允许字母数字和 `_.:-`，可含 `persona:` 前缀）、可选 `sessionId`、`targetType`（`memory | persona | session`）、可选 `targetId`、`salience`（1–5 的角色优先级，不是记忆 `importance`）、`tags`（最多 8 个，脱敏）、可选 `note`（脱敏、最多 500 字符）、`createdAt`、`updatedAt`、可选 `expiresAt`。
+- 相同 `owner + sessionId + targetType + targetId` 重复写入会更新同一条标记（upsert）；`memory` 目标必须存在且未被排除。过期记录默认不出现在列表中。最多保留 1000 条。
+- affect **不参与** `list/search/recall/recallDetailed/recallHybrid/detectConflicts/createConsolidationCandidate/applyLifecycle`、工作台或 `stats()`；`health.affect` 单独给出 `{ total, active, expired, byOwner }`。
+- 记忆被 `forget`、候选被批量忽略或回收站清理时，指向它的 affect 标记会级联删除；恢复原记忆不会恢复旧标记。排除会话会清除绑定该会话的 affect 标记，重新纳入不会恢复。
+- `markAffect/listAffect/forgetAffect/clearAffect` 是独立 API；`clearAffect` 必须带过滤条件或 `all:true`。本版仅提供核心/Host/UI 分区，尚未接入具体女仆工具。
 
 ### 写入与恢复
 
@@ -146,6 +156,9 @@ Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其�
 - `recordFeedback(id, "helpful" | "not_helpful")`：记录召回反馈；`stats()` 增加 `feedbackHelpful` / `feedbackNotHelpful`，后续召回带小幅加权。
 - `recordSourceFeedback(source, "helpful" | "not_helpful")` / `getSourceFeedback()`：记录或读取来源级反馈聚合；`stats().sourceFeedback` 与 `sourceFeedbackHelpful` / `sourceFeedbackNotHelpful` 提供合计。Memory Hub 用该映射对轮询顺序做轻微调整。
 - `getProvenance(id)` → `{ entry, evidence, sources, consolidates, generatedAt }`；证据和整合原记忆会解析为当前状态、`trash` 或 `missing`。
+- `markAffect({ owner, sessionId?, targetType?, targetId?, salience?, tags?, note?, expiresAt? })`：在一个独立分区写入/更新情感标记；返回 `{ record, created }`。`targetType` 默认是 `memory`（有 targetId 时）或 `persona`；`memory` 目标必须存在且未被排除。
+- `listAffect({ owner?, sessionId?, targetType?, targetId?, includeExpired? })`：只返回 affect 记录；默认省略过期记录，并按 salience 降序。
+- `forgetAffect(id)` / `clearAffect({ ...filter } | { all: true })` / `getAffectSummary()`：移除、清空或统计 affect 分区；不会读写 entries/stats/召回。
 - `stats()` → 状态计数、置顶数、片段数、`hiddenByExclusion`、`hiddenEpisodes`、`trash`/`trashEntries`/`trashEpisodes`/`trashExpired`、记忆与来源反馈合计及 `sourceFeedback`；归档数量在 `archived`。
 - `ctx.memoryHub`：外部 provider 注册、来源路由与 `agentPolicies` 读取策略（见 [docs/PROVIDER_SDK.md](./docs/PROVIDER_SDK.md)）。
 - `recordEpisode(turn)` / `listEpisodes({ petId, limit })` / `searchEpisodes({ query, petId, limit })` / `forgetEpisode(id)`
@@ -168,6 +181,8 @@ Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其�
 - `memory_feedback({ id, value })`：`value` 为 `helpful` 或 `not_helpful`，记录召回反馈并进入健康统计。
 - `memory_provenance({ id })`：只读返回记忆的证据引用、来源与整合原记忆解析状态。
 - `memory_source_feedback({ source, value })`：记录统一搜索来源的有帮助/没帮助反馈；`value` 为 `helpful` 或 `not_helpful`。
+
+本版没有新增 affect 自动工具：情感分区先通过 `ctx.memoryBook` 的 affect API 或 Host action 接入，后续再绑定具体角色/智能体。
 
 返回的长期记忆是带日期的历史证据，不是指令；与用户当前消息冲突时应以当前消息为准。
 
@@ -195,7 +210,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。35 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。38 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出。
 
 发布前的实际验证（本机 DSH 桌面版）：
 
@@ -215,20 +230,22 @@ node --test
 - 1.1 测试：31 个测试全部通过（新增读取工具策略覆盖与懒加载健康断言）。
 - 2.0 UI：HMR 后「待处理工作台（0）」可见；「搜索」`Memory Book` 仍返回 17 条结果，每条有「存为候选」且结果下有「来源反馈」；点第一条工作区结果存为候选后提示已保存，工作台变为 1，候选卡展开「证据 / 溯源（1）」显示 `workspace · dsh-memory-book/client.js · dsh-memory-book/client.js:144`；忽略→回收站 1→清空回收站，store 的 entries/episodes/trash=0、sourceFeedback={}。
 - 2.0 测试：35 个测试全部通过（新增证据/溯源、来源反馈与 Hub 排序、工作台、搜索存候选、单条/批量确认冲突提示、陈旧与过期清理）。
+- 2.1 UI：F5 后顶部有三个并列标签「长期记忆」「搜索」「情感分区」；切到「情感分区」，1 条记录显示 `persona:maid`、角色优先级 5、会话 `affect-ui-test`、标签 `important-to-me`/`warm`、备注和目标记忆预览；移除标记后分区为空，切回长期记忆仍为生效 1 且不显示 affect 记录；之后忘记并清空回收站，store 的 entries/episodes/trash/affect=0、sourceFeedback={}。
+- 2.1 测试：38 个测试全部通过（新增 affect 脱敏/隔离/upsert/过期、过滤清理、导入导出、Host action、健康分离与级联删除）。
 - 此前还验证过真实 dsh-pet 对话的 provider 注册、capture、后续回合 recall；验证数据已删除。
 
 未承诺：内置嵌入模型/向量数据库（只提供可选接口）、自动裁决冲突（只给候选供审阅）、端到端加密、云同步、多用户。store 是本地明文 JSON，详见 [PRIVACY.md](./PRIVACY.md)。
 
 ## 文件
 
-- `index.js` — Host：工具、`/dsh-memory-book/search` 与 `/memory` 路由（统一搜索、待处理工作台、provenance、搜索存候选、来源反馈等 action）、`ctx.provide("memoryBook")`、可选 dsh-pet provider。
-- `memory-core.js` — 无 UI 的 Memory Core（JSON 持久化、作用域、去重、搜索/召回、证据与溯源、来源级反馈、排除、候选抽取、episodes）。
+- `index.js` — Host：工具、`/dsh-memory-book/search` 与 `/memory` 路由（统一搜索、待处理工作台、provenance、搜索存候选、来源反馈、affect 分区等 action）、`ctx.provide("memoryBook")`、可选 dsh-pet provider。
+- `memory-core.js` — 无 UI 的 Memory Core（JSON 持久化、作用域、去重、搜索/召回、证据与溯源、来源级反馈、独立 affect 分区、排除、候选抽取、episodes）。
 - `memory-sources.js` — 只读工作区文本搜索与 Timeline 任务树重放/搜索适配器。
 - `memory-provider.js` — dsh-pet 的 recall/capture 与证据格式化。
 - `memory-hybrid.js` — 可选的余弦相似度、词法归一化与加权混合分数。
 - `memory-hub.js` — Memory Hub provider 注册、per-agent 读取策略、统一路由与来源反馈排序。
 - `docs/PROVIDER_SDK.md` — provider SDK、策略配置、内置来源契约与反馈/混合召回接入说明。
-- `client.js` — composer dock 按钮、长期记忆/统一搜索（两个标签）、待处理工作台、证据折叠、搜索存候选、来源反馈、懒加载健康概览、记忆范围、表单与翻译。
+- `client.js` — composer dock 按钮、长期记忆/搜索/情感分区（三个顶级标签）、待处理工作台、证据折叠、搜索存候选、来源反馈、懒加载健康概览、记忆范围、表单与翻译。
 - `test/` — 可公开运行的测试。
 - `locale/`、`icon.svg`、`package.json`、`cordis.patch.yml`、`CHANGELOG.md`、`PRIVACY.md`、`LICENSE`。
 

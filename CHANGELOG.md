@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0
+
+- Add a separate top-level affect partition: owner/persona, optional session, targetType memory/persona/session with targetId, agent salience 1-5, tags, optional redacted note, expiry, createdAt/updatedAt. It is not part of entries or stats.
+- Add core markAffect, listAffect, forgetAffect, clearAffect, getAffectSummary APIs, with upsert per owner/session/target, filters, expiry, redaction, and a 1000-record bound.
+- Add Host actions listAffect, markAffect, forgetAffect, clearAffect and a separate health.affect summary. Read paths, recall, conflicts, workbench, memory stats, and snapshot entries never include affect records.
+- Forget, bulk-ignore, and trash purge cascade-clean annotations targeting removed memories. Export/import includes affect separately; replace restores it and merge adds only unique records.
+- Add Affect as its own top-level Memory Book tab (not inside Long-term memory): records, owner/session, agent priority, tags, note, memory preview, expiry, remove, two-step clear-all. No agent tools are wired in this release; the core/Host API is ready for later persona integration.
+- 38 tests pass; live UI verified the three top-level tabs and the separate affect tab.
+
 ## 2.0.0
 
 - Add provenance evidence on memories: sanitized, deduplicated references for sessions/events, workspace paths and lines, Timeline tasks, pet excerpts, providers, and derived memories. Show evidence in memory cards, add core getProvenance, route provenance, and memory_provenance tool. Consolidations carry inherited evidence and resolvable original-memory references.

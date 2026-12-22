@@ -407,3 +407,63 @@ test("workbench counts stale active memories and expired trash, then reflects ma
   assert.equal(response.body.expiredTrash.count, 0);
   assert.equal(response.body.candidates.count, 1);
 });
+
+
+test("affect actions stay separate from memory, workbench, and health memory counts", async (t) => {
+  const host = await makeHost(t);
+  const memory = await host.core.remember({ text: "用户喜欢薄荷茶", kind: "preference", importance: 2 });
+  const memoryBefore = await host.core.get(memory.entry.id);
+  const statsBefore = await host.core.stats();
+
+  let response = await host.route({
+    action: "markAffect",
+    owner: "persona:maid",
+    sessionId: "session-affect",
+    targetType: "memory",
+    targetId: memory.entry.id,
+    salience: 5,
+    tags: ["important-to-me", "warm"],
+    note: "女仆觉得这条很温暖",
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.created, true);
+  assert.equal(response.body.affectRecord.salience, 5);
+  const affectId = response.body.affectRecord.id;
+  assert.deepEqual(await host.core.get(memory.entry.id), memoryBefore, "marking affect leaves the memory entry unchanged");
+  assert.deepEqual(await host.core.stats(), statsBefore, "marking affect leaves memory stats unchanged");
+
+  response = await host.route({ action: "listAffect", owner: "persona:maid" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.affect.length, 1);
+  assert.equal(response.body.affect[0].id, affectId);
+  assert.equal(response.body.affectSummary.active, 1);
+
+  const workbench = await host.route({ action: "workbench" });
+  assert.equal(workbench.body.candidates.count, 0);
+  assert.equal(workbench.body.conflicts.count, 0);
+  const health = await host.route({ action: "health" });
+  assert.equal(health.body.health.affect.active, 1);
+  assert.equal(health.body.health.affect.byOwner["persona:maid"], 1);
+  assert.equal(health.body.health.stats.active, 1, "health memory counts still count only the real memory");
+
+  response = await host.route({ action: "forgetAffect", id: affectId });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.forgotAffect.id, affectId);
+  response = await host.route({ action: "listAffect" });
+  assert.equal(response.body.affect.length, 0);
+
+  await host.route({ action: "markAffect", owner: "persona:maid", targetId: memory.entry.id, salience: 3 });
+  response = await host.route({ action: "clearAffect", all: true });
+  assert.equal(response.body.removed, 1);
+  response = await host.route({ action: "listAffect" });
+  assert.equal(response.body.affect.length, 0);
+
+  await host.route({ action: "markAffect", owner: "persona:maid", targetId: memory.entry.id, salience: 4 });
+  response = await host.route({ action: "forget", id: memory.entry.id });
+  assert.equal(response.status, 200);
+  response = await host.route({ action: "listAffect" });
+  assert.equal(response.body.affect.length, 0, "forgetting a memory also clears its affect annotations");
+
+  response = await host.route({ action: "markAffect", owner: "persona:maid", targetId: "mem_missing", salience: 4 });
+  assert.equal(response.status, 404);
+});

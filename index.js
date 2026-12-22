@@ -399,6 +399,8 @@ async function buildHealth(core, integration, statsInput) {
   } catch { /* no snapshots yet */ }
   const providerList = integration.hub && typeof integration.hub.listProviders === "function" ? integration.hub.listProviders() : [];
   const providers = providerList.map((provider) => ({ id: provider.id, label: provider.label, kind: provider.kind, readOnly: provider.readOnly !== false }));
+  let affectSummary = { total: 0, active: 0, expired: 0, byOwner: {} };
+  try { affectSummary = await core.getAffectSummary(); } catch { /* keep health available if affect summary fails */ }
   return {
     generatedAt: Date.now(),
     stats: {
@@ -425,6 +427,7 @@ async function buildHealth(core, integration, statsInput) {
       list: providers,
     },
     lifecycle: { trashRetentionDays: core.trashRetentionDays, staleAfterDays: core.staleAfterDays },
+    affect: affectSummary,
   };
 }
 
@@ -530,10 +533,41 @@ async function buildWorkbench(core) {
 
 async function handleMemoryAction(core, integration, payload, ctx, hub) {
   const action = payload && typeof payload.action === "string" ? payload.action : "";
-  if (integration && integration.healthCache && !["list", "health", "conflicts", "unified", "export", "workbench", "provenance"].includes(action)) integration.healthCache.value = null;
+  if (integration && integration.healthCache && !["list", "health", "conflicts", "unified", "export", "workbench", "provenance", "listAffect"].includes(action)) integration.healthCache.value = null;
   if (action === "health") return { ok: true, health: await getHealthSnapshot(core, integration) };
   if (action === "workbench") return await buildWorkbench(core);
   if (action === "provenance") return await core.getProvenance(payload && payload.id);
+  if (action === "listAffect") {
+    const options = {};
+    if (typeof payload.owner === "string" && payload.owner.trim() !== "") options.owner = payload.owner.trim();
+    if (typeof payload.targetId === "string" && payload.targetId.trim() !== "") options.targetId = payload.targetId.trim();
+    if (typeof payload.targetType === "string" && payload.targetType.trim() !== "") options.targetType = payload.targetType.trim();
+    if (payload.includeExpired === true) options.includeExpired = true;
+    return { ok: true, affect: await core.listAffect(options), affectSummary: await core.getAffectSummary() };
+  }
+  if (action === "markAffect") {
+    const input = {};
+    for (const key of ["owner", "sessionId", "targetType", "targetId", "salience", "tags", "note", "expiresAt"]) {
+      if (payload && payload[key] !== undefined) input[key] = payload[key];
+    }
+    const result = await core.markAffect(input);
+    return { ok: true, affectRecord: result.record, created: result.created === true, affectSummary: await core.getAffectSummary() };
+  }
+  if (action === "forgetAffect") {
+    const removed = await core.forgetAffect(payload && payload.id);
+    if (!removed) throw new MemoryCoreError("affect record not found: " + (payload && payload.id), "NOT_FOUND");
+    return { ok: true, forgotAffect: removed, affectSummary: await core.getAffectSummary() };
+  }
+  if (action === "clearAffect") {
+    const result = await core.clearAffect({
+      ...(payload && payload.all === true ? { all: true } : {}),
+      ...(payload && typeof payload.owner === "string" ? { owner: payload.owner } : {}),
+      ...(payload && typeof payload.sessionId === "string" ? { sessionId: payload.sessionId } : {}),
+      ...(payload && typeof payload.targetId === "string" ? { targetId: payload.targetId } : {}),
+      ...(payload && typeof payload.targetType === "string" ? { targetType: payload.targetType } : {}),
+    });
+    return { ok: true, ...result, affectSummary: await core.getAffectSummary() };
+  }
   if (action === "unified") {
     const sessionId = payload && typeof payload.sessionId === "string" ? payload.sessionId.trim().slice(0, 200) : "";
     const context = await resolveUnifiedContext(ctx, sessionId);

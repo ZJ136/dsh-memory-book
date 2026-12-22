@@ -10,13 +10,14 @@ window.__ModuleLoader__.load({
     const DICT = {
       zh: {
         "dock.label": "回忆",
-        "dock.tooltip": "回忆册：长期记忆与统一搜索",
+        "dock.tooltip": "回忆册：长期记忆、统一搜索与情感分区",
         "panel.title": "回忆册",
-        "panel.subtitle": "长期记忆与统一搜索",
+        "panel.subtitle": "长期记忆、统一搜索与独立情感分区",
         "tabs.label": "回忆册视图",
         "tabs.memory": "长期记忆",
         "tabs.raw": "原文检索",
         "tabs.unified": "搜索",
+        "tabs.affect": "情感分区",
         "unified.placeholder": "搜索记忆、原文、工作区文件、时间线与宠物片段…",
         "unified.label": "全源只读搜索",
         "unified.hint": "只读联合检索：长期记忆、会话原文、当前工作区文本文件、当前会话时间线任务、宠物片段。不会修改任何来源。",
@@ -169,6 +170,24 @@ window.__ModuleLoader__.load({
         "memory.health.refresh": "刷新健康",
         "memory.health.loading": "正在刷新健康…",
         "memory.health.sourceFeedback": "来源级反馈：有帮助 {helpful} · 没帮助 {notHelpful}",
+        "memory.health.affect": "情感分区：{count} 条（独立，不计入长期记忆）",
+        "affect.title": "情感分区（{count}）",
+        "affect.hint": "与长期记忆隔离：这里的优先级、标签和备注不会改变记忆内容、召回、冲突或统计，只表达该角色/会话的情感标记。",
+        "affect.empty": "情感分区为空。",
+        "affect.loading": "正在加载情感分区…",
+        "affect.loadFailed": "情感分区操作失败，请重试。",
+        "affect.salience": "角色优先级 {value}",
+        "affect.target.memory": "标记记忆：{text}",
+        "affect.target": "目标：{type} {id}",
+        "affect.targetType.memory": "记忆",
+        "affect.targetType.persona": "角色",
+        "affect.targetType.session": "会话",
+        "affect.expires": "有效期至 {when}",
+        "affect.remove": "移除标记",
+        "affect.clear": "清空情感分区",
+        "affect.confirmClear": "确认清空情感分区？",
+        "affect.removed": "已移除情感标记。",
+        "affect.cleared": "已清空 {count} 条情感标记。",
         "memory.workbench.title": "待处理工作台（{count}）",
         "memory.workbench.hint": "集中查看等待确认、潜在冲突、过期回收站和陈旧记忆；清理或归档前会保留可恢复路径。",
         "memory.workbench.empty": "当前没有需要处理的记忆。",
@@ -230,13 +249,14 @@ window.__ModuleLoader__.load({
       },
       en: {
         "dock.label": "Recall",
-        "dock.tooltip": "Memory Book: long-term memory and unified search",
+        "dock.tooltip": "Memory Book: long-term memory, unified search, and affect partition",
         "panel.title": "Memory Book",
-        "panel.subtitle": "Long-term memory and unified search",
+        "panel.subtitle": "Long-term memory, unified search, and a separate affect partition",
         "tabs.label": "Memory Book views",
         "tabs.memory": "Long-term memory",
         "tabs.raw": "Raw recall",
         "tabs.unified": "Search",
+        "tabs.affect": "Affect",
         "unified.placeholder": "Search memories, session text, workspace files, Timeline, and pet excerpts…",
         "unified.label": "Unified read-only search",
         "unified.hint": "Read-only combined search: long-term memories, raw session text, current workspace files, current-session Timeline tasks, and pet excerpts. Nothing is changed.",
@@ -389,6 +409,24 @@ window.__ModuleLoader__.load({
         "memory.health.refresh": "Refresh health",
         "memory.health.loading": "Refreshing health…",
         "memory.health.sourceFeedback": "Source-level feedback: helpful {helpful} · not helpful {notHelpful}",
+        "memory.health.affect": "Affect partition: {count} record(s) (separate, not counted as long-term memory)",
+        "affect.title": "Affect partition ({count})",
+        "affect.hint": "Isolated from long-term memory: these priorities, tags, and notes do not change memory content, recall, conflicts, or stats. They only express this persona/session's affect markers.",
+        "affect.empty": "The affect partition is empty.",
+        "affect.loading": "Loading the affect partition…",
+        "affect.loadFailed": "The affect partition action failed. Try again.",
+        "affect.salience": "Agent priority {value}",
+        "affect.target.memory": "Marks memory: {text}",
+        "affect.target": "Target: {type} {id}",
+        "affect.targetType.memory": "memory",
+        "affect.targetType.persona": "persona",
+        "affect.targetType.session": "session",
+        "affect.expires": "Expires {when}",
+        "affect.remove": "Remove marker",
+        "affect.clear": "Clear affect partition",
+        "affect.confirmClear": "Confirm clearing the affect partition?",
+        "affect.removed": "Affect marker removed.",
+        "affect.cleared": "Cleared {count} affect marker(s).",
         "memory.workbench.title": "Pending workbench ({count})",
         "memory.workbench.hint": "Review candidates, potential conflicts, expired trash, and stale memories together; cleanup and archiving keep recoverable paths.",
         "memory.workbench.empty": "There is nothing pending for this memory store.",
@@ -625,6 +663,13 @@ window.__ModuleLoader__.load({
       const [sourceFeedback, setSourceFeedback] = useState({});
       const [sourceFeedbackBusy, setSourceFeedbackBusy] = useState(false);
       const [capturingId, setCapturingId] = useState(null);
+      const [affectRecords, setAffectRecords] = useState([]);
+      const [affectSummary, setAffectSummary] = useState(null);
+      const [affectLoading, setAffectLoading] = useState(false);
+      const [affectBusy, setAffectBusy] = useState(false);
+      const [affectError, setAffectError] = useState(null);
+      const [affectNotice, setAffectNotice] = useState(null);
+      const [confirmClearAffect, setConfirmClearAffect] = useState(false);
       const [exclusions, setExclusions] = useState({ sessions: [], pets: [] });
       const [memoryLoading, setMemoryLoading] = useState(false);
       const [memoryError, setMemoryError] = useState(null);
@@ -671,6 +716,10 @@ window.__ModuleLoader__.load({
         workbenchAbortRef.current = null;
         setWorkbenchBusy(false);
         setSourceFeedbackBusy(false);
+        setAffectBusy(false);
+        setAffectLoading(false);
+        setAffectNotice(null);
+        setConfirmClearAffect(false);
         setCapturingId(null);
         setSearching(false);
         setUnifiedSearching(false);
@@ -800,7 +849,7 @@ window.__ModuleLoader__.load({
       };
 
       useEffect(() => {
-        if (!open || tab !== "memory") return undefined;
+        if (!open || (tab !== "memory" && tab !== "affect")) return undefined;
         void loadMemories(memoryQuery);
         return () => { if (memoryAbortRef.current) { memoryAbortRef.current.abort(); memoryAbortRef.current = null; } };
       }, [open, tab]);
@@ -1309,10 +1358,66 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const loadAffect = async () => {
+        setAffectLoading(true);
+        setAffectError(null);
+        setAffectNotice(null);
+        try {
+          const payload = await callMemoryApi("listAffect", {});
+          setAffectRecords(Array.isArray(payload.affect) ? payload.affect : []);
+          if (payload.affectSummary) setAffectSummary(payload.affectSummary);
+        } catch (affectLoadError) {
+          setAffectError(t("affect.loadFailed"));
+        } finally {
+          setAffectLoading(false);
+        }
+      };
+
+      const forgetAffectRecord = async (id) => {
+        if (affectBusy || memoryBusy) return;
+        setAffectBusy(true);
+        setAffectError(null);
+        try {
+          const payload = await callMemoryApi("forgetAffect", { id });
+          setAffectRecords((current) => current.filter((record) => record.id !== id));
+          if (payload.affectSummary) setAffectSummary(payload.affectSummary);
+          setConfirmClearAffect(false);
+          setAffectNotice(t("affect.removed"));
+        } catch (affectForgetError) {
+          setAffectError(t("affect.loadFailed"));
+        } finally {
+          setAffectBusy(false);
+        }
+      };
+
+      const clearAffectPartition = async () => {
+        if (affectBusy || memoryBusy) return;
+        if (!confirmClearAffect) { setConfirmClearAffect(true); setAffectNotice(null); return; }
+        setAffectBusy(true);
+        setAffectError(null);
+        try {
+          const payload = await callMemoryApi("clearAffect", { all: true });
+          setAffectRecords([]);
+          if (payload.affectSummary) setAffectSummary(payload.affectSummary);
+          setConfirmClearAffect(false);
+          setAffectNotice(t("affect.cleared", { count: payload.removed || 0 }));
+        } catch (affectClearError) {
+          setAffectError(t("affect.loadFailed"));
+        } finally {
+          setAffectBusy(false);
+        }
+      };
+
       useEffect(() => {
         if (!open || tab !== "memory" || memoryEntries === null) return undefined;
         void loadWorkbench();
         return () => { if (workbenchAbortRef.current) { workbenchAbortRef.current.abort(); workbenchAbortRef.current = null; } };
+      }, [open, tab, memoryEntries]);
+
+      useEffect(() => {
+        if (!open || tab !== "affect") return undefined;
+        void loadAffect();
+        return undefined;
       }, [open, tab, memoryEntries]);
 
       const titleOf = (row) => (row && (row.displayTitle || row.title)) || t("result.fallbackTitle");
@@ -1851,6 +1956,42 @@ window.__ModuleLoader__.load({
         );
       }
 
+      let affectPanel = null;
+      if (affectRecords.length > 0 || affectSummary !== null || affectLoading || affectError) {
+        const activeAffectCount = affectSummary && Number.isFinite(affectSummary.active) ? affectSummary.active : affectRecords.length;
+        affectPanel = h("div", { className: "dsh-memory-stack" },
+          h("h3", { className: "dsh-memory-section-title" }, t("affect.title", { count: activeAffectCount })),
+          affectNotice ? h("p", { className: "dsh-memory-notice", role: "status" }, affectNotice) : null,
+          affectError ? h("p", { className: "dsh-memory-status is-error", role: "status" }, affectError) : null,
+          affectLoading && affectRecords.length === 0 ? h("p", { className: "dsh-memory-status", role: "status" }, t("affect.loading")) : null,
+          affectRecords.length === 0 ? h("p", { className: "dsh-memory-status", role: "status" }, t("affect.empty")) : h("ul", { className: "dsh-memory-results" }, affectRecords.map((record) => {
+            const targetMemory = record.targetType === "memory" ? allMemories.find((entry) => entry.id === record.targetId) : null;
+            const targetTypeText = t("affect.targetType." + record.targetType);
+            const targetText = record.targetType === "memory"
+              ? t("affect.target.memory", { text: targetMemory ? shortenText(targetMemory.text, 160) : (record.targetId || "") })
+              : (record.targetId ? t("affect.target", { type: targetTypeText, id: record.targetId }) : targetTypeText);
+            return h("li", { key: record.id, className: "dsh-memory-card" },
+              h("div", { className: "dsh-memory-card-head" },
+                h("span", { className: "dsh-memory-chip" }, record.owner),
+                h("span", { className: "dsh-memory-chip" }, t("affect.salience", { value: record.salience })),
+                record.sessionId ? h("span", { className: "dsh-memory-result-when" }, record.sessionId) : null,
+              ),
+              h("p", { className: "dsh-memory-source" }, targetText),
+              Array.isArray(record.tags) && record.tags.length > 0 ? h("div", { className: "dsh-memory-actions" }, record.tags.map((tag, index) => h("span", { key: "affect-tag-" + index, className: "dsh-memory-chip" }, tag))) : null,
+              record.note ? h("p", { className: "dsh-memory-card-text" }, record.note) : null,
+              Number.isFinite(record.expiresAt) ? h("p", { className: "dsh-memory-scope-note" }, t("affect.expires", { when: formatWhen(record.expiresAt) })) : null,
+              h("div", { className: "dsh-memory-actions" },
+                h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => void forgetAffectRecord(record.id) }, t("affect.remove")),
+              ),
+            );
+          })),
+          affectRecords.length > 0 ? h("div", { className: "dsh-memory-actions" },
+            h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => void clearAffectPartition() },
+              confirmClearAffect ? t("affect.confirmClear") : t("affect.clear")),
+          ) : null,
+        );
+      }
+
       let conflictsPanel = null;
       if (memoryEntries !== null) {
         const conflictEntriesText = (proposal) => proposal.entryIds.map((id) => {
@@ -1967,10 +2108,11 @@ window.__ModuleLoader__.load({
             h("div", { className: "dsh-memory-tabs", role: "tablist", "aria-label": t("tabs.label") },
               h("button", { type: "button", role: "tab", "aria-selected": tab === "memory" ? "true" : "false", className: "dsh-memory-tab" + (tab === "memory" ? " is-active" : ""), onClick: () => setTab("memory") }, t("tabs.memory")),
               h("button", { type: "button", role: "tab", "aria-selected": tab === "unified" ? "true" : "false", className: "dsh-memory-tab" + (tab === "unified" ? " is-active" : ""), onClick: () => setTab("unified") }, t("tabs.unified")),
+              h("button", { type: "button", role: "tab", "aria-selected": tab === "affect" ? "true" : "false", className: "dsh-memory-tab" + (tab === "affect" ? " is-active" : ""), onClick: () => setTab("affect") }, t("tabs.affect")),
             ),
-            tab === "memory" ? searchForm : unifiedForm,
-            h("p", { className: "dsh-memory-hint" }, t(tab === "memory" ? "memory.hint" : "unified.hint")),
-            tab === "memory" ? memoryPanel : unifiedBody,
+            tab === "affect" ? null : tab === "memory" ? searchForm : unifiedForm,
+            h("p", { className: "dsh-memory-hint" }, t(tab === "memory" ? "memory.hint" : tab === "affect" ? "affect.hint" : "unified.hint")),
+            tab === "memory" ? memoryPanel : tab === "affect" ? affectPanel : unifiedBody,
             h("span", { className: "dsh-memory-sr-only", role: "status", "aria-live": "polite" }, tab === "unified" ? (unifiedSearching ? t("unified.searching") : unifiedResults !== null ? t("unified.found", { count: unifiedResults.length }) : "") : ""),
           ),
         ),
