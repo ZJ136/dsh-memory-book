@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { createMemoryCore, MemoryCoreError, normalizeMemoryText } from "./memory-core.js";
-import { createPetMemoryProvider } from "./memory-provider.js";
+import { createPetMemoryProvider, normalizeRecallBudget } from "./memory-provider.js";
 import { replayTimelineTrees, searchTimelineTrees, searchWorkspaceFiles } from "./memory-sources.js";
 import { createMemoryHub } from "./memory-hub.js";
 import { createMemoryAffectService, ownerForAgentPreset, ownerForPet } from "./memory-affect.js";
@@ -547,7 +547,7 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
   if (action === "provenance") return await core.getProvenance(payload && payload.id);
   if (action === "petProfiles") {
     const profiles = await readDshPetProfiles(integration && integration.dshPetDataDir ? { dataDir: integration.dshPetDataDir } : {});
-    return { ok: true, ...profiles };
+    return { ok: true, ...profiles, petAffect: integration && integration.petAffect ? integration.petAffect : { enabled: false, affectLimit: 0, maxAffectChars: 280 } };
   }
   if (action === "markPetAffect") {
     const petId = payload && typeof payload.petId === "string" ? payload.petId.trim() : "";
@@ -558,7 +558,7 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
     let targetId = payload && typeof payload.targetId === "string" ? payload.targetId.trim() : "";
     if (targetType === "persona" && targetId === "") targetId = owner;
     if (targetType === "memory" && targetId === "") throw new MemoryCoreError("memory targetId is required", "INVALID_TARGET");
-    const input = { owner, targetType, targetId };
+    const input = { owner, targetType, targetId, source: "manual" };
     for (const key of ["salience", "tags", "note", "expiresAt"]) {
       if (payload && payload[key] !== undefined) input[key] = payload[key];
     }
@@ -575,9 +575,10 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
   }
   if (action === "markAffect") {
     const input = {};
-    for (const key of ["owner", "sessionId", "targetType", "targetId", "salience", "tags", "note", "expiresAt"]) {
+    for (const key of ["owner", "sessionId", "targetType", "targetId", "salience", "tags", "note", "expiresAt", "source"]) {
       if (payload && payload[key] !== undefined) input[key] = payload[key];
     }
+    if (input.source === undefined) input.source = "host";
     const result = await core.markAffect(input);
     return { ok: true, affectRecord: result.record, created: result.created === true, affectSummary: await core.getAffectSummary() };
   }
@@ -858,7 +859,8 @@ export function apply(ctx, config) {
   const integration = { petProviderId: "memory-book", petProviderRegistered: false, error: null, healthCache: { value: null, at: 0 } };
   integration.hub = hub;
   if (config && typeof config.dshPetDataDir === "string" && config.dshPetDataDir.trim() !== "") integration.dshPetDataDir = config.dshPetDataDir.trim();
-  const recallBudget = config && config.recallBudget && typeof config.recallBudget === "object" ? config.recallBudget : undefined;
+  const recallBudget = normalizeRecallBudget(config && config.recallBudget && typeof config.recallBudget === "object" ? config.recallBudget : undefined);
+  integration.petAffect = { enabled: recallBudget.affectLimit > 0, affectLimit: recallBudget.affectLimit, maxAffectChars: recallBudget.maxAffectChars };
 
   ctx.provide("memoryBook", core);
   ctx.provide("memoryHub", hub);
@@ -1144,6 +1146,7 @@ export function apply(ctx, config) {
       if (targetType === "memory" && !targetId) throw new Error("memory_affect_mark: targetId is required for a memory target");
       const result = await affectService.mark({
         owner: scope.owner,
+        source: "agent",
         ...(scope.sessionId ? { sessionId: scope.sessionId } : {}),
         targetType,
         ...(targetId ? { targetId } : {}),

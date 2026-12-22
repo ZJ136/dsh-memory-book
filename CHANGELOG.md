@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.0
+
+- Add affect provenance metadata: records now carry createdBy, updatedBy, and revision. Host markAffect defaults source=host, manual pet form writes source=manual, and memory_affect_mark writes source=agent; an update without a source preserves the previous source. Legacy records remain readable and get provenance when updated; persisted records are sanitized without dropping provenance (reload regression tested).
+- Affect tab now shows source/revision badges, filters markers by owner when multiple owners exist, and shows the current pet affect injection status (enabled/disabled, limit, max chars) from petProfiles. Owner filtering is local and does not change stored records.
+- The manual pet form now supports targetType memory or persona. Provider recall now includes owner-matched persona-target affect (pet's feelings about its own role/persona) alongside recalled-memory affect, even when no factual memories were recalled; it is still opt-in and remains a separate block. The profile card shows persona-target marker counts.
+- Keep default-off behavior and factual memory isolation. Add tests for provenance/revision, petProfiles injection status, persona-target injection and filtering; 52 tests pass.
+
 ## 3.2.0
 
 - Add dsh-pet-profile.js (./pet-profile export): a read-only reader for dsh-pet user persona settings. It parses JSONC, mirrors instance-then-entry whisperPrompt fallback, includes pet pack configs, returns name/owner/persona/source, and never copies persona text into Memory Book. Only user-level config is read (no package default fallback).

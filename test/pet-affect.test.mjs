@@ -41,7 +41,7 @@ test("pet recall adds its own affect context only when opted in and only for rec
 
   const on = createPetMemoryProvider({ core, recallBudget: { memoryLimit: 1, episodeLimit: 0, maxChars: 240, affectLimit: 2, maxAffectChars: 500 } });
   const onResult = await on.recall({ petId: "main", userText: "薄荷茶", prepared }, new AbortController().signal);
-  assert.ok(onResult.userText.includes("以下是你自己对已经回忆起的某些记忆的情感标记"));
+  assert.ok(onResult.userText.includes("以下是你自己的情感标记"));
   assert.ok(onResult.userText.includes("你的重视度 5/5"));
   assert.ok(onResult.userText.includes("标签：warm、important-to-me"));
   assert.ok(onResult.userText.includes("备注：和主人喝茶很开心"));
@@ -80,4 +80,25 @@ test("paused pets are not injected and cannot write new affect markers", async (
   await assert.rejects(() => core.markAffect({ owner: "pet:main", targetType: "memory", targetId: tea.entry.id, salience: 4 }), /paused/);
   const wildcardPaused = await provider.recall({ petId: "main", userText: "薄荷茶", prepared }, new AbortController().signal);
   assert.equal(wildcardPaused.userText.includes("情感标记"), false);
+});
+
+
+test("pet recall includes owner-matched persona-target affect even when no memories are recalled", async (t) => {
+  const core = await makeCore(t);
+  await core.markAffect({ owner: "pet:main", targetType: "persona", targetId: "pet:main", salience: 4, tags: ["identity"], note: "想成为更可靠的伙伴" });
+  await core.markAffect({ owner: "pet:main", targetType: "persona", targetId: "pet:other", salience: 5, tags: ["wrong-target"] });
+  await core.markAffect({ owner: "pet:other", targetType: "persona", targetId: "pet:main", salience: 5, tags: ["other-owner"] });
+  const provider = createPetMemoryProvider({ core, recallBudget: { memoryLimit: 5, episodeLimit: 0, affectLimit: 2, maxAffectChars: 500 } });
+  const prepared = { system: "S", history: [], userText: "你好" };
+  const result = await provider.recall({ petId: "main", userText: "你好", prepared }, new AbortController().signal);
+  assert.ok(result, "an affect-only persona context is still useful");
+  assert.ok(result.userText.includes("对你自己的角色/人格设定"));
+  assert.ok(result.userText.includes("identity"));
+  assert.ok(result.userText.includes("想成为更可靠的伙伴"));
+  assert.equal(result.userText.includes("wrong-target"), false);
+  assert.equal(result.userText.includes("other-owner"), false);
+  assert.equal(result.userText.includes("[长期记忆]"), false);
+  assert.ok(result.userText.endsWith(prepared.userText));
+  const off = createPetMemoryProvider({ core });
+  assert.equal(await off.recall({ petId: "main", userText: "你好", prepared }, new AbortController().signal), undefined, "default-off recall with no factual memory still returns undefined");
 });

@@ -2,7 +2,7 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 3.2.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 3.3.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
@@ -31,6 +31,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（进入回收站）、`memory_restore`（恢复）、`memory_unified_search`（全源只读检索）、`memory_find_conflicts`、`memory_consolidate`、`memory_lifecycle`、`memory_feedback`、`memory_provenance`、`memory_source_feedback`。
 - **dsh-pet 只读 affect 试点（3.1）**：开启 `recallBudget.affectLimit` 后，宠物 provider 只读取自己的 `pet:<petId>` affect，对本次已召回的 memory 目标附加独立的「宠物自己的情感标记」块；默认关闭，不改变事实召回顺序/内容；暂停宠物时不注入也不接受新 affect 写入。
 - **dsh-pet 人格与手动桥接（3.2）**：只读读取 dsh-pet 用户配置里的宠物名和人格正文（实例级 `whisperPrompt` 优先，否则条目级），在情感分区展示只读人格卡；新增 `petProfiles` 与 `markPetAffect` action 及情感分区手动表单，让用户为宠物选择目标记忆并写入 `pet:<petId>` affect。原生宠物主动写入仍要等 dsh-pet 侧钩子。
+- **情感来源、筛选与人格目标（3.3）**：affect 记录增加 `createdBy` / `updatedBy` / `revision`，分别来自 Agent 工具、Host API 或手动表单；情感分区可按 owner 筛选、显示来源/修订徽章，并在 dsh-pet 人格卡显示当前 affect 注入开关与预算。手动宠物表单可用于记忆或宠物自己的 persona 目标；provider 可把 owner 匹配的 persona-target affect 作为独立情感块注入（即使本轮没有召回事实记忆）。
 - **dsh-pet provider**：注册 id 为 `memory-book`、名称为「回忆册长期记忆」的可选 provider。
 - **纯本地**：无网络请求、无遥测；默认存储为 `$DSH_HOME/memory-book/memories.json`。
 
@@ -130,7 +131,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 ### 情感分区（affect，与记忆隔离）
 
-- store 顶层 `affect: []`，与 `entries` 完全分开。记录字段：`id`（`aff_` 前缀）、`owner`（角色/智能体 id，允许字母数字和 `_.:-`，可含 `persona:` 前缀）、可选 `sessionId`、`targetType`（`memory | persona | session`）、可选 `targetId`、`salience`（1–5 的角色优先级，不是记忆 `importance`）、`tags`（最多 8 个，脱敏）、可选 `note`（脱敏、最多 500 字符）、`createdAt`、`updatedAt`、可选 `expiresAt`。
+- store 顶层 `affect: []`，与 `entries` 完全分开。记录字段：`id`（`aff_` 前缀）、`owner`（角色/智能体 id，允许字母数字和 `_.:-`，可含 `persona:` 前缀）、可选 `sessionId`、`targetType`（`memory | persona | session`）、可选 `targetId`、`salience`（1–5 的角色优先级，不是记忆 `importance`）、`tags`（最多 8 个，脱敏）、可选 `note`（脱敏、最多 500 字符）、`createdAt`、`updatedAt`、可选 `expiresAt`，以及来源与修订字段 `createdBy`、`updatedBy`、`revision`（新记录 revision=1，每次更新 +1；旧记录缺省仍可读）。
 - 相同 `owner + sessionId + targetType + targetId` 重复写入会更新同一条标记（upsert）；`memory` 目标必须存在且未被排除。过期记录默认不出现在列表中。每个 owner 的未过期记录受 `maxAffectPerOwner` 限制（默认 200；更新已有记录不额外占额），全局最多 1000 条；`clearAffect({ expiredOnly: true })` 可清理过期标记。
 - affect **不参与** `list/search/recall/recallDetailed/recallHybrid/detectConflicts/createConsolidationCandidate/applyLifecycle`、工作台或 `stats()`；`health.affect` 单独给出 `{ total, active, expired, byOwner }`。
 - 记忆被 `forget`、批量忽略、回收站清理或整合候选确认退休原记忆时，指向它的 affect 标记会级联删除；恢复原记忆不会恢复旧标记。排除会话会清除绑定该会话的 affect 标记，重新纳入不会恢复。
@@ -199,9 +200,9 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 
 - provider id：`memory-book`；展示名：`回忆册长期记忆`；`timeoutMs`：5000。
 - `recall(req, signal)`：搜索 `user` + `global` + `pet:<petId>` 的 active 记忆（默认最多 5 条，含最多 2 条置顶），再找同宠物最近 2 条匹配片段；把带明确「以用户当前说法为准」提示的证据块前插到 `req.prepared.userText`，保留 `system/history`。无命中返回 `undefined`，不阻断宠物对话。数量与字符预算由 `recallBudget` 配置控制。
-- **只读 affect 试点（3.1）**：当 `recallBudget.affectLimit > 0` 时，provider 读取 owner `pet:<petId>` 自己的 affect，只保留目标已在本次召回结果里的 memory 标记，在事实证据块之后附加独立的情感块（重视度/标签/备注），最多 `maxAffectChars` 字符。它不改变召回选择、排序或事实内容；其他宠物和 Agent 的 affect 不会读取。宠物被暂停（含 `*`）时不注入 affect。默认 `affectLimit: 0`，所以保持关闭。
+- **只读 affect 试点（3.1/3.3）**：当 `recallBudget.affectLimit > 0` 时，provider 读取 owner `pet:<petId>` 自己的 affect：保留目标已在本次召回结果里的 memory 标记，以及指向该宠物自身角色/人格的 persona 标记，在事实证据块之后附加独立的情感块（重视度/标签/备注），最多 `maxAffectChars` 字符。persona 标记可以在本轮没有召回任何事实记忆时单独注入。它不改变召回选择、排序或事实内容；其他宠物和 Agent 的 affect 不会读取。宠物被暂停（含 `*`）时不注入 affect。默认 `affectLimit: 0`，所以保持关闭。
 - **人格设定扩展（3.2）**：新增 `petProfiles` Host action（以及 `dsh-pet-profile.js` / `./pet-profile` 导出），只读解析 dsh-pet 用户层的 `main-config.jsonc` 和 `pet/*-config.jsonc`：按 dsh-pet 规则取实例级 `whisperPrompt`，为空时回落条目级 `whisperPrompt`，并返回宠物名、owner 与来源。人格正文不复制到回忆册，也不写入 store；情感分区按需展示只读人格卡。当前只读取用户层配置，不读取包内默认人格；没有配置的宠物不会出现在列表里。
-- **手动写入桥接（3.2）**：dsh-pet 0.4.14 的 `ChatMemoryProvider` 仍只有 `recall/capture/generate`，没有原生 affect 写入钩子；本版不自动推断情绪。情感分区新增手动表单和 Host action `markPetAffect`：用户显式选择宠物与目标记忆（或 persona 目标），以该宠物自己的 `pet:<petId>` owner 写入，立即受配额、暂停与过期规则约束。原生宠物主动写入仍要等 dsh-pet 侧扩展。
+- **手动写入桥接（3.2/3.3）**：dsh-pet 0.4.14 的 `ChatMemoryProvider` 仍只有 `recall/capture/generate`，没有原生 affect 写入钩子；本版不自动推断情绪。情感分区手动表单和 Host action `markPetAffect` 支持显式选择宠物与目标类型 `memory` 或 `persona`，以该宠物自己的 `pet:<petId>` owner 写入，立即受配额、暂停与过期规则约束。手动表单包含 `warm` 等标签、备注，以及当前 affect 注入状态；写入标记的来源显示为「手动」。原生宠物主动写入仍要等 dsh-pet 侧扩展。
 - `capture(turn)`：记录 episode；用户文本以「记住…」/「remember…」明确表达时创建 pinned active note（`pet:<petId>`）；否则用保守规则从「我喜欢/不喜欢…、我的名字是…、我住在…、我的生日是…、我养了…」等句式生成 candidate。candidate 确认前不参与召回。规则是启发式的，所以候选一定进入待确认队列。
 - 在 dsh-pet 的记忆设置中选择「回忆册长期记忆 / memory-book」即可。默认桌面 profile 的本插件不会自动更改其他插件的配置。
 
@@ -222,7 +223,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。50 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出、整合退休 affect 回归、memoryAffect owner/session 隔离与工具、active 配额与过期清理、dsh-pet 只读 affect（默认关闭/独立预算/仅已召回记忆/暂停拦截）、dsh-pet 人格只读解析与手动写入 action。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。52 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出、整合退休 affect 回归、memoryAffect owner/session 隔离与工具、active 配额与过期清理、dsh-pet 只读 affect（默认关闭/独立预算/仅已召回记忆/暂停拦截）、dsh-pet 人格只读解析、手动写入 action、affect 来源/修订、persona 目标注入与注入状态。
 
 发布前的实际验证（本机 DSH 桌面版）：
 
@@ -249,6 +250,8 @@ node --test
 - 3.1 测试：45 个测试全部通过（新增 dsh-pet 只读 affect 默认关闭、`pet:<id>` 隔离、仅已召回记忆、事实块不变、暂停拒绝写入/不注入、`ownerForPet`）。
 - 3.2 测试：50 个测试全部通过（新增 JSONC 解析、dsh-pet 实例/条目人格回落、pet pack、`petProfiles`、`markPetAffect`、无效/暂停宠物拒绝）。
 - 3.2 UI：实机 F5 打开情感分区，显示只读 dsh-pet 人格卡（1 只，实例级）；打开手动表单保存后出现 `pet:main` 的 4 级 `warm` 标记和成功提示；用 provider 核对默认 `affectLimit=0` 不注入、`affectLimit=2` 时注入独立情感块。随后清理测试记忆/affect/trash，确认 stats=0、affect=0。
+- 3.3 测试：52 个测试全部通过（新增来源 createdBy/updatedBy/revision、无 source 更新保留旧来源、provenance 经磁盘重载保留、persona 目标注入与 owner 过滤、petProfiles 注入状态）。
+- 3.3 UI：实机 F5 打开情感分区，确认 owner 筛选和宠物注入状态可见；保存 persona 目标手动标记后显示「来源：手动 · 修订 1」「目标：角色 pet:main」以及人格卡的「对自身人格设定的情感标记：1 条」；provider 开启 `affectLimit` 时无需召回事实记忆即可注入 persona 情感块，默认关闭仍不注入；随后清理测试数据为零。
 - 此前还验证过真实 dsh-pet 对话的 provider 注册、capture、后续回合 recall；验证数据已删除。
 
 未承诺：内置嵌入模型/向量数据库（只提供可选接口）、自动裁决冲突（只给候选供审阅）、端到端加密、云同步、多用户。store 是本地明文 JSON，详见 [PRIVACY.md](./PRIVACY.md)。

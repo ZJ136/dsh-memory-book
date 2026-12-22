@@ -50,6 +50,27 @@ test("memoryAffect service is owner/session scoped and cannot forget or clear an
   assert.equal((await service.summary()).expired, 0);
 });
 
+test("affect provenance records source and revision across updates and legacy records", async (t) => {
+  const core = await makeCore(t);
+  const first = await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "self", source: "agent", salience: 3 });
+  assert.equal(first.record.createdBy, "agent");
+  assert.equal(first.record.updatedBy, "agent");
+  assert.equal(first.record.revision, 1);
+  const second = await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "self", source: "manual", salience: 5 });
+  assert.equal(second.created, false);
+  assert.equal(second.record.createdBy, "agent");
+  assert.equal(second.record.updatedBy, "manual");
+  assert.equal(second.record.revision, 2);
+  const fallback = await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "self", salience: 4 });
+  assert.equal(fallback.record.updatedBy, "manual", "an update without a source keeps the previous source");
+  assert.equal(fallback.record.revision, 3);
+  const reloaded = createMemoryCore({ filePath: core.filePath, log: null });
+  const persisted = await reloaded.listAffect({ owner: "persona:maid" });
+  assert.equal(persisted[0].createdBy, "agent");
+  assert.equal(persisted[0].updatedBy, "manual");
+  assert.equal(persisted[0].revision, 3, "provenance survives a disk reload");
+});
+
 test("per-owner affect quota allows updates, counts only active markers, and frees capacity on removal", async (t) => {
   const core = await makeCore(t, { maxAffectPerOwner: 2 });
   await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "old", expiresAt: Date.now() - 1 });

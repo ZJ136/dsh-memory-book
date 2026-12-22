@@ -429,6 +429,9 @@ test("affect actions stay separate from memory, workbench, and health memory cou
   assert.equal(response.status, 200);
   assert.equal(response.body.created, true);
   assert.equal(response.body.affectRecord.salience, 5);
+  assert.equal(response.body.affectRecord.createdBy, "host");
+  assert.equal(response.body.affectRecord.updatedBy, "host");
+  assert.equal(response.body.affectRecord.revision, 1);
   const affectId = response.body.affectRecord.id;
   assert.deepEqual(await host.core.get(memory.entry.id), memoryBefore, "marking affect leaves the memory entry unchanged");
   assert.deepEqual(await host.core.stats(), statsBefore, "marking affect leaves memory stats unchanged");
@@ -437,7 +440,13 @@ test("affect actions stay separate from memory, workbench, and health memory cou
   assert.equal(response.status, 200);
   assert.equal(response.body.affect.length, 1);
   assert.equal(response.body.affect[0].id, affectId);
+  assert.equal(response.body.affect[0].revision, 1);
   assert.equal(response.body.affectSummary.active, 1);
+
+  response = await host.route({ action: "markAffect", owner: "persona:maid", sessionId: "session-affect", targetType: "memory", targetId: memory.entry.id, salience: 4 });
+  assert.equal(response.body.created, false);
+  assert.equal(response.body.affectRecord.createdBy, "host");
+  assert.equal(response.body.affectRecord.revision, 2);
 
   const workbench = await host.route({ action: "workbench" });
   assert.equal(workbench.body.candidates.count, 0);
@@ -504,6 +513,8 @@ test("memory_affect tools derive owner/session from runtime and respect owner is
   assert.equal(records[0].sessionId, "session-maid-a");
   assert.equal(records[0].targetId, memory.entry.id);
   assert.equal(records[0].salience, 5);
+  assert.equal(records[0].createdBy, "agent");
+  assert.equal(records[0].revision, 1);
 
   const visibleA = await get.execute({}, execA);
   assert.match(visibleA, /salience 5/);
@@ -534,7 +545,7 @@ test("petProfiles and markPetAffect expose read-only dsh-pet persona and manual 
   const petDir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-pet-profile-host-"));
   t.after(() => fs.rm(petDir, { recursive: true, force: true }));
   await fs.writeFile(path.join(petDir, "main-config.jsonc"), "{ \"pets\": [{ \"id\": \"main\", \"name\": \"小鲸\", \"whisperPrompt\": \"温柔、好奇的小鲸\" }] }");
-  const host = await makeHost(t, undefined, { dshPetDataDir: petDir });
+  const host = await makeHost(t, undefined, { dshPetDataDir: petDir, recallBudget: { affectLimit: 2, maxAffectChars: 300 } });
   const memory = await host.core.remember({ text: "用户喜欢薄荷茶", kind: "preference" });
 
   let response = await host.route({ action: "petProfiles" });
@@ -545,6 +556,9 @@ test("petProfiles and markPetAffect expose read-only dsh-pet persona and manual 
   assert.equal(response.body.profiles[0].name, "小鲸");
   assert.equal(response.body.profiles[0].persona, "温柔、好奇的小鲸");
   assert.equal(response.body.profiles[0].personaSource, "instance");
+  assert.equal(response.body.petAffect.enabled, true);
+  assert.equal(response.body.petAffect.affectLimit, 2);
+  assert.equal(response.body.petAffect.maxAffectChars, 300);
 
   response = await host.route({ action: "markPetAffect", petId: "main", targetId: memory.entry.id, salience: 5, tags: ["warm"], note: "和主人喝茶很开心" });
   assert.equal(response.status, 200);
@@ -552,6 +566,9 @@ test("petProfiles and markPetAffect expose read-only dsh-pet persona and manual 
   assert.equal(response.body.affectRecord.sessionId, undefined);
   assert.equal(response.body.affectRecord.targetId, memory.entry.id);
   assert.equal(response.body.affectRecord.salience, 5);
+  assert.equal(response.body.affectRecord.createdBy, "manual");
+  assert.equal(response.body.affectRecord.updatedBy, "manual");
+  assert.equal(response.body.affectRecord.revision, 1);
   assert.equal((await host.core.listAffect({ owner: "pet:main" })).length, 1);
 
   response = await host.route({ action: "markPetAffect", petId: "main", targetType: "persona", salience: 3, tags: ["identity"] });

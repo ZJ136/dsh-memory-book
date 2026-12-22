@@ -128,6 +128,12 @@ function normalizeAffectOwner(value) {
   return /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(owner) ? owner : "";
 }
 
+function normalizeAffectSource(value) {
+  if (typeof value !== "string") return undefined;
+  const source = value.trim();
+  return /^[a-z][a-z0-9_.:-]{0,39}$/.test(source) ? source : undefined;
+}
+
 function normalizeAffectTags(value) {
   const list = Array.isArray(value) ? value : (value === undefined || value === null ? [] : [value]);
   return normalizeTags(list.map((item) => (typeof item === "string" ? sanitizeText(item) : item))).slice(0, 8);
@@ -428,6 +434,9 @@ export function createMemoryCore(options) {
     const createdAt = Number.isFinite(record.createdAt) ? record.createdAt : now();
     const updatedAt = Number.isFinite(record.updatedAt) ? record.updatedAt : createdAt;
     const note = typeof record.note === "string" && record.note.trim() !== "" ? clipString(sanitizeText(record.note), 500) : undefined;
+    const createdBy = normalizeAffectSource(record.createdBy);
+    const updatedBy = normalizeAffectSource(record.updatedBy);
+    const revision = Number.isInteger(record.revision) && record.revision > 0 ? Math.min(record.revision, 1000000) : undefined;
     return {
       id: record.id.trim().slice(0, 100),
       owner,
@@ -440,6 +449,9 @@ export function createMemoryCore(options) {
       createdAt,
       updatedAt,
       ...(Number.isFinite(record.expiresAt) ? { expiresAt: Math.trunc(record.expiresAt) } : {}),
+      ...(createdBy ? { createdBy } : {}),
+      ...(updatedBy ? { updatedBy } : {}),
+      ...(revision !== undefined ? { revision } : {}),
     };
   }
 
@@ -838,7 +850,9 @@ export function createMemoryCore(options) {
       if (sessionId && state.exclusions.sessions.includes(sessionId)) throw new MemoryCoreError("this session is excluded from memory", "EXCLUDED");
       if (targetType === "session" && targetId && state.exclusions.sessions.includes(targetId)) throw new MemoryCoreError("this session is excluded from memory", "EXCLUDED");
       const timestamp = now();
+      const inputSource = normalizeAffectSource(input.source);
       const existing = state.affect.find((record) => record.owner === owner && (record.sessionId || "") === (sessionId || "") && record.targetType === targetType && (record.targetId || "") === (targetId || ""));
+      const source = inputSource || (existing && normalizeAffectSource(existing.updatedBy)) || (existing && normalizeAffectSource(existing.createdBy)) || "unknown";
       if (!existing) {
         const activeForOwner = state.affect.filter((record) => record.owner === owner && !(Number.isFinite(record.expiresAt) && record.expiresAt <= timestamp)).length;
         if (activeForOwner >= maxAffectPerOwner) throw new MemoryCoreError("affect limit reached for owner (max " + maxAffectPerOwner + ")", "AFFECT_LIMIT");
@@ -862,8 +876,15 @@ export function createMemoryCore(options) {
         ...(sessionId ? { sessionId } : {}),
         targetType,
         ...(targetId ? { targetId } : {}),
+        salience,
+        tags,
         createdAt: timestamp,
+        createdBy: source,
+        revision: 1,
       };
+      if (!record.createdBy) record.createdBy = source;
+      if (existing) record.revision = (Number.isInteger(record.revision) && record.revision > 0 ? record.revision : 1) + 1;
+      record.updatedBy = source;
       record.salience = salience;
       record.tags = tags;
       if (note === undefined) delete record.note; else record.note = note;

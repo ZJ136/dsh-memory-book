@@ -61,20 +61,28 @@ export function formatPetEvidence(memories, episodes, recallBudget) {
   return block;
 }
 
-export function formatPetAffectContext(memories, affectRecords, recallBudget) {
+export function formatPetAffectContext(memories, affectRecords, recallBudget, options = {}) {
   const budget = normalizeRecallBudget(recallBudget);
   if (budget.affectLimit <= 0 || !Array.isArray(memories) || !Array.isArray(affectRecords)) return "";
   const byId = new Map(memories.map((entry) => [entry.id, entry]));
+  const owner = typeof options.owner === "string" ? options.owner : "";
   const visible = affectRecords
-    .filter((record) => record && record.targetType === "memory" && byId.has(record.targetId))
+    .filter((record) => record && (
+      (record.targetType === "memory" && byId.has(record.targetId))
+      || (record.targetType === "persona" && owner !== "" && (!record.targetId || record.targetId === owner))
+    ))
     .slice(0, budget.affectLimit);
   if (visible.length === 0) return "";
-  const parts = ["以下是你自己对已经回忆起的某些记忆的情感标记。它们只代表你的感受和表达优先级，不是关于用户的新事实，也不会改变事实检索；与用户当前说法冲突时，以用户为准。"];
+  const parts = ["以下是你自己的情感标记（可能针对已经回忆起的记忆，或你自己的角色/人格设定）。它们只代表你的感受和表达优先级，不是关于用户的新事实，也不会改变事实检索；与用户当前说法冲突时，以用户为准。"];
   for (const record of visible) {
-    const memory = byId.get(record.targetId);
     const bits = ["你的重视度 " + record.salience + "/5"];
     if (Array.isArray(record.tags) && record.tags.length > 0) bits.push("标签：" + record.tags.join("、"));
     if (record.note) bits.push("备注：" + clip(record.note, 120));
+    if (record.targetType === "persona") {
+      parts.push("- 对你自己的角色/人格设定：" + bits.join("；"));
+      continue;
+    }
+    const memory = byId.get(record.targetId);
     parts.push("- 对「" + clip(memory.text, budget.maxMemoryChars) + "」：" + bits.join("；"));
   }
   let blockText = parts.join("\n");
@@ -117,15 +125,14 @@ export function createPetMemoryProvider(options) {
       petId === "" || recallBudget.episodeLimit === 0 ? Promise.resolve([]) : core.searchEpisodes({ query, petId, limit: recallBudget.episodeLimit }),
     ]);
     if (signal && signal.aborted) return undefined;
-    if (memories.length === 0 && episodes.length === 0) return undefined;
+    const petOwner = petId !== "" ? ownerForPet(petId) : null;
     let affectRecords = [];
-    if (petId !== "" && recallBudget.affectLimit > 0 && memories.length > 0) {
+    if (petOwner !== null && recallBudget.affectLimit > 0) {
       try {
         const exclusions = await core.getExclusions();
         const paused = exclusions.pets.includes("*") || exclusions.pets.includes(petId);
-        const owner = ownerForPet(petId);
-        if (!paused && owner !== null) {
-          const context = await affectService.getContext({ owner });
+        if (!paused) {
+          const context = await affectService.getContext({ owner: petOwner });
           affectRecords = context.records;
         }
       } catch (error) {
@@ -133,9 +140,11 @@ export function createPetMemoryProvider(options) {
       }
     }
     if (signal && signal.aborted) return undefined;
-    const blocks = [formatPetEvidence(memories, episodes, recallBudget)];
-    const affectBlock = formatPetAffectContext(memories, affectRecords, recallBudget);
+    const blocks = [];
+    if (memories.length > 0 || episodes.length > 0) blocks.push(formatPetEvidence(memories, episodes, recallBudget));
+    const affectBlock = formatPetAffectContext(memories, affectRecords, recallBudget, { owner: petOwner });
     if (affectBlock !== "") blocks.push(affectBlock);
+    if (blocks.length === 0) return undefined;
     return { ...req.prepared, userText: blocks.join("\n\n") + "\n\n" + req.prepared.userText };
   }
 
