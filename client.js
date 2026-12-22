@@ -223,6 +223,9 @@ window.__ModuleLoader__.load({
         "affect.history.removed": "移除 {count} 条",
         "affect.history.count": "涉及 {count} 条",
         "affect.history.source": "来源：{source}",
+        "affect.history.clear": "清空变更历史",
+        "affect.history.confirmClear": "确认清空全部变更历史？",
+        "affect.history.cleared": "已清空 {count} 条变更历史。",
         "affect.history.mode.replace": "替换",
         "affect.history.mode.merge": "合并",
         "affect.petProfiles.title": "dsh-pet 人格设定（只读，{count}）",
@@ -527,6 +530,9 @@ window.__ModuleLoader__.load({
         "affect.history.removed": "removed {count}",
         "affect.history.count": "count {count}",
         "affect.history.source": "source: {source}",
+        "affect.history.clear": "Clear change history",
+        "affect.history.confirmClear": "Confirm clearing all change history?",
+        "affect.history.cleared": "Cleared {count} change history event(s).",
         "affect.history.mode.replace": "replace",
         "affect.history.mode.merge": "merge",
         "affect.petProfiles.title": "dsh-pet persona settings (read-only, {count})",
@@ -807,6 +813,7 @@ window.__ModuleLoader__.load({
       const [petPreview, setPetPreview] = useState(null);
       const [petPreviewBusy, setPetPreviewBusy] = useState(false);
       const [petPreviewError, setPetPreviewError] = useState(null);
+      const [confirmClearAffectHistory, setConfirmClearAffectHistory] = useState(false);
       const [petAffectOpen, setPetAffectOpen] = useState(false);
       const [petAffectPetId, setPetAffectPetId] = useState("");
       const [petAffectTargetType, setPetAffectTargetType] = useState("memory");
@@ -1639,6 +1646,23 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const clearAffectHistory = async () => {
+        if (affectBusy || memoryBusy) return;
+        if (!confirmClearAffectHistory) { setConfirmClearAffectHistory(true); return; }
+        setAffectBusy(true);
+        setAffectError(null);
+        try {
+          const payload = await callMemoryApi("clearAffectHistory", {});
+          setAffectHistory([]);
+          setConfirmClearAffectHistory(false);
+          setAffectNotice(t("affect.history.cleared", { count: payload.removed || 0 }));
+        } catch (historyClearError) {
+          setAffectError(t("affect.loadFailed"));
+        } finally {
+          setAffectBusy(false);
+        }
+      };
+
       const clearAffectPartition = async () => {
         if (affectBusy || memoryBusy) return;
         if (!confirmClearAffect) { setConfirmClearAffect(true); setAffectNotice(null); return; }
@@ -2323,6 +2347,9 @@ window.__ModuleLoader__.load({
       const affectHistoryPanel = affectHistory.length > 0 ? h("details", { className: "dsh-memory-trash" },
         h("summary", null, t("affect.history.title", { count: affectHistory.length })),
         h("p", { className: "dsh-memory-scope-note" }, t("affect.history.hint")),
+        h("div", { className: "dsh-memory-actions" },
+          h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => void clearAffectHistory() }, t(confirmClearAffectHistory ? "affect.history.confirmClear" : "affect.history.clear")),
+        ),
         h("ul", { className: "dsh-memory-results" }, affectHistory.slice().reverse().map((event) => {
           const sourceKey = event.source;
           const sourceText = ["agent", "host", "manual", "unknown", "cascade", "import"].includes(sourceKey) ? t("affect.source." + sourceKey) : sourceKey;

@@ -603,4 +603,40 @@ test("petProfiles and markPetAffect expose read-only dsh-pet persona and manual 
   response = await host.route({ action: "petAffectPreview", petId: "main", query: "薄荷茶" });
   assert.equal(response.body.preview.paused, true);
   assert.equal(response.body.preview.text.includes("情感标记"), false);
+
+  response = await host.route({ action: "clearAffectHistory" });
+  assert.equal(response.status, 200);
+  assert.ok(response.body.removed >= 2);
+  assert.equal(response.body.remaining, 0);
+  assert.deepEqual((await host.route({ action: "affectHistory", limit: 50 })).body.affectHistory, []);
+});
+
+
+test("affectPolicies restrict affect tool read/write by preset and session", async (t) => {
+  const host = await makeHost(t, async () => ({
+    sessionQuery: {
+      async filterSessions(filters) {
+        const id = filters?.[0]?.values?.[0];
+        const presets = { "session-restricted": "restricted", "session-open": "open" };
+        return presets[id] ? [{ header: { id, agentPreset: presets[id], cwd: null } }] : [];
+      },
+      async searchSessions() { return { items: [] }; },
+      async readTitleSnapshots() { return []; },
+      async readSession() { return { events: [] }; },
+    },
+  }), { affectPolicies: { default: { read: true, write: true }, "preset:restricted": { read: false, write: true }, "session:session-restricted": { write: false } } });
+
+  const memory = await host.core.remember({ text: "用户喜欢薄荷茶", kind: "preference" });
+  const mark = host.tools.get("memory_affect_mark");
+  const get = host.tools.get("memory_affect_get");
+  const forget = host.tools.get("memory_affect_forget");
+  const restricted = { agent: { session: { id: "session-restricted" } } };
+  const open = { agent: { session: { id: "session-open" } } };
+
+  assert.match(await get.execute({}, restricted), /memory_affect_get blocked: affect read access is disabled/);
+  assert.match(await mark.execute({ targetId: memory.entry.id, salience: 3 }, restricted), /memory_affect_mark blocked: affect write access is disabled/);
+  assert.match(await forget.execute({ id: "aff_x" }, restricted), /memory_affect_forget blocked: affect write access is disabled/);
+  assert.equal((await host.core.listAffect({})).length, 0);
+  assert.match(await get.execute({}, open), /no affect markers/);
+  assert.match(await mark.execute({ targetId: memory.entry.id, salience: 3 }, open), /Created affect marker/);
 });

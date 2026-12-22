@@ -407,10 +407,16 @@ export function createMemoryCore(options) {
   const trashRetentionMs = trashRetentionDays * 24 * 60 * 60 * 1000;
   const staleAfterDays = Number.isFinite(opts.staleAfterDays) ? Math.max(0, Math.min(3650, Math.floor(opts.staleAfterDays))) : 180;
   const maxAffectPerOwner = Number.isFinite(opts.maxAffectPerOwner) ? Math.max(1, Math.min(1000, Math.floor(opts.maxAffectPerOwner))) : 200;
+  const maxAffectHistory = Number.isFinite(opts.maxAffectHistory) ? Math.max(0, Math.min(5000, Math.floor(opts.maxAffectHistory))) : 500;
+  const maxAffectWritesPerMinute = Number.isFinite(opts.maxAffectWritesPerMinute) ? Math.max(0, Math.min(10000, Math.floor(opts.maxAffectWritesPerMinute))) : 60;
+  const affectFilePath = typeof opts.affectFilePath === "string" && opts.affectFilePath.trim() !== "" ? opts.affectFilePath.trim() : path.join(path.dirname(filePath), path.basename(filePath, path.extname(filePath)) + "-affect.json");
+  const affectWriteWindow = new Map();
   const defaultEmbed = typeof opts.embed === "function" ? opts.embed : null;
 
   let state = null;
   let chain = Promise.resolve();
+  let lastPersistedMemory = null;
+  let lastPersistedAffect = null;
 
   function serial(fn) {
     const run = chain.then(fn, fn);
@@ -542,7 +548,8 @@ export function createMemoryCore(options) {
     }
     const affect = Array.isArray(parsed.affect) ? parsed.affect : [];
     next.affect = affect.map(sanitizeAffectRecord).filter(Boolean).filter((record) => record.targetType !== "memory" || next.entries.some((entry) => entry.id === record.targetId)).slice(-1000);
-    next.affectHistory = (Array.isArray(parsed.affectHistory) ? parsed.affectHistory : []).map(sanitizeAffectHistoryEvent).filter(Boolean).slice(-500);
+    const historyEvents = (Array.isArray(parsed.affectHistory) ? parsed.affectHistory : []).map(sanitizeAffectHistoryEvent).filter(Boolean);
+    next.affectHistory = maxAffectHistory === 0 ? [] : historyEvents.slice(-maxAffectHistory);
     const trash = Array.isArray(parsed.trash) ? parsed.trash : [];
     next.trash = trash
       .filter((item) => item && typeof item === "object" && (item.kind === "entry" || item.kind === "episode") && item.item && typeof item.item === "object" && typeof item.item.id === "string")
@@ -556,37 +563,83 @@ export function createMemoryCore(options) {
     return next;
   }
 
-  async function ensureLoaded() {
-    if (state !== null) return;
-    try {
-      const raw = await fs.readFile(filePath, "utf8");
-      let parsed;
-      try { parsed = JSON.parse(raw); } catch (parseError) {
-        const backup = filePath + ".corrupt-" + Date.now();
-        try { await fs.rename(filePath, backup); } catch { /* keep going with empty state */ }
-        if (log && typeof log.warn === "function") log.warn("[memory-book] memory store could not be parsed; moved to " + backup);
-        state = emptyState();
-        return;
-      }
-      state = sanitizeLoaded(parsed);
-    } catch (error) {
-      if (error && error.code === "ENOENT") { state = emptyState(); return; }
-      throw error;
-    }
-  }
-
-  async function persist() {
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
-    const data = JSON.stringify(state, null, 2);
-    const temp = filePath + "." + process.pid + "." + Date.now() + ".tmp";
+  async function writeJsonAtomic(target, data) {
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    const temp = target + "." + process.pid + "." + Date.now() + ".tmp";
     await fs.writeFile(temp, data, "utf8");
     try {
-      await fs.rename(temp, filePath);
+      await fs.rename(temp, target);
     } catch (renameError) {
       // Windows can reject replacing an existing file in a few antivirus/ACL
       // configurations; a direct write is still safer than losing the update.
-      await fs.writeFile(filePath, data, "utf8");
+      await fs.writeFile(target, data, "utf8");
       try { await fs.rm(temp, { force: true }); } catch { /* best effort */ }
+    }
+  }
+
+  async function ensureLoaded() {
+    if (state !== null) return;
+    let memoryParsed = null;
+    try {
+      const raw = await fs.readFile(filePath, "utf8");
+      try { memoryParsed = JSON.parse(raw); }
+      catch (parseError) {
+        const backup = filePath + ".corrupt-" + Date.now();
+        try { await fs.rename(filePath, backup); } catch { /* keep going with empty state */ }
+        if (log && typeof log.warn === "function") log.warn("[memory-book] memory store could not be parsed; moved to " + backup);
+      }
+    } catch (error) {
+      if (!error || error.code !== "ENOENT") throw error;
+    }
+
+    let affectParsed = null;
+    let affectExists = false;
+    try {
+      const rawAffect = await fs.readFile(affectFilePath, "utf8");
+      affectExists = true;
+      try { affectParsed = JSON.parse(rawAffect); }
+      catch (parseError) {
+        const backup = affectFilePath + ".corrupt-" + Date.now();
+        try { await fs.rename(affectFilePath, backup); } catch { /* keep going with empty affect */ }
+        if (log && typeof log.warn === "function") log.warn("[memory-book] affect store could not be parsed; moved to " + backup);
+      }
+    } catch (error) {
+      if (!error || error.code !== "ENOENT") throw error;
+    }
+
+    const combined = memoryParsed && typeof memoryParsed === "object" && !Array.isArray(memoryParsed) ? { ...memoryParsed } : {};
+    if (affectExists) {
+      combined.affect = affectParsed && typeof affectParsed === "object" ? affectParsed.affect : [];
+      combined.affectHistory = affectParsed && typeof affectParsed === "object" ? affectParsed.affectHistory : [];
+    }
+    state = sanitizeLoaded(combined);
+
+    const hadLegacyAffect = memoryParsed && typeof memoryParsed === "object" && (
+      (Array.isArray(memoryParsed.affect) && memoryParsed.affect.length > 0)
+      || (Array.isArray(memoryParsed.affectHistory) && memoryParsed.affectHistory.length > 0)
+    );
+    if (!affectExists && hadLegacyAffect) await persist();
+  }
+
+  async function persist() {
+    const memoryState = { ...state };
+    delete memoryState.affect;
+    delete memoryState.affectHistory;
+    const affectState = {
+      version: 1,
+      updatedAt: state.updatedAt,
+      affect: state.affect || [],
+      affectHistory: state.affectHistory || [],
+    };
+    const affectData = JSON.stringify(affectState, null, 2);
+    const memoryData = JSON.stringify(memoryState, null, 2);
+    if (affectData !== lastPersistedAffect) {
+      await writeJsonAtomic(affectFilePath, affectData);
+      lastPersistedAffect = affectData;
+    }
+    if (memoryData !== lastPersistedMemory) {
+      await writeJsonAtomic(filePath, memoryData);
+      lastPersistedMemory = memoryData;
     }
   }
 
@@ -614,9 +667,10 @@ export function createMemoryCore(options) {
   }
 
   function pushAffectHistory(event) {
+    if (maxAffectHistory === 0) return;
     if (!Array.isArray(state.affectHistory)) state.affectHistory = [];
     state.affectHistory.push({ id: "afl_" + randomUUID(), at: now(), ...event });
-    if (state.affectHistory.length > 500) state.affectHistory = state.affectHistory.slice(-500);
+    if (state.affectHistory.length > maxAffectHistory) state.affectHistory = state.affectHistory.slice(-maxAffectHistory);
   }
 
   function removeAffectForMemories(ids) {
@@ -885,6 +939,11 @@ export function createMemoryCore(options) {
       const inputSource = normalizeAffectSource(input.source);
       const existing = state.affect.find((record) => record.owner === owner && (record.sessionId || "") === (sessionId || "") && record.targetType === targetType && (record.targetId || "") === (targetId || ""));
       const source = inputSource || (existing && normalizeAffectSource(existing.updatedBy)) || (existing && normalizeAffectSource(existing.createdBy)) || "unknown";
+      if (maxAffectWritesPerMinute > 0) {
+        const recent = (affectWriteWindow.get(owner) || []).filter((at) => at > timestamp - 60000);
+        if (recent.length >= maxAffectWritesPerMinute) throw new MemoryCoreError("affect write rate limit reached for owner (max " + maxAffectWritesPerMinute + " per minute)", "AFFECT_RATE_LIMIT");
+        affectWriteWindow.set(owner, recent);
+      }
       if (!existing) {
         const activeForOwner = state.affect.filter((record) => record.owner === owner && !(Number.isFinite(record.expiresAt) && record.expiresAt <= timestamp)).length;
         if (activeForOwner >= maxAffectPerOwner) throw new MemoryCoreError("affect limit reached for owner (max " + maxAffectPerOwner + ")", "AFFECT_LIMIT");
@@ -939,6 +998,11 @@ export function createMemoryCore(options) {
       });
       state.updatedAt = timestamp;
       await persist();
+      if (maxAffectWritesPerMinute > 0) {
+        const recent = (affectWriteWindow.get(owner) || []).filter((at) => at > timestamp - 60000);
+        recent.push(timestamp);
+        affectWriteWindow.set(owner, recent);
+      }
       return { record: structuredClone(record), created: !existing };
     });
   }
@@ -1029,6 +1093,22 @@ export function createMemoryCore(options) {
       const opt = options || {};
       const limit = Number.isInteger(opt.limit) ? Math.max(1, Math.min(500, opt.limit)) : 50;
       return structuredClone((state.affectHistory || []).slice(-limit));
+    });
+  }
+
+  async function clearAffectHistory(options) {
+    return serial(async () => {
+      await ensureLoaded();
+      const opt = options || {};
+      const before = Number.isFinite(opt.before) ? opt.before : null;
+      const previous = state.affectHistory.length;
+      state.affectHistory = before === null ? [] : state.affectHistory.filter((event) => event.at >= before);
+      const removed = previous - state.affectHistory.length;
+      if (removed > 0) {
+        state.updatedAt = now();
+        await persist();
+      }
+      return { removed, remaining: state.affectHistory.length };
     });
   }
 
@@ -1700,7 +1780,8 @@ export function createMemoryCore(options) {
         }
         state.affect = state.affect.slice(-1000);
         const historyById = new Map([...state.affectHistory, ...imported.affectHistory].map((event) => [event.id, event]));
-        state.affectHistory = [...historyById.values()].sort((a, b) => a.at - b.at).slice(-500);
+        const mergedHistory = [...historyById.values()].sort((a, b) => a.at - b.at);
+        state.affectHistory = maxAffectHistory === 0 ? [] : mergedHistory.slice(-maxAffectHistory);
         state.exclusions.sessions = [...new Set([...state.exclusions.sessions, ...imported.exclusions.sessions])];
         state.exclusions.pets = state.exclusions.pets.includes("*") || imported.exclusions.pets.includes("*")
           ? ["*"]
@@ -1758,6 +1839,7 @@ export function createMemoryCore(options) {
 
   return Object.freeze({
     filePath,
+    affectFilePath,
     remember,
     update,
     forget,
@@ -1778,6 +1860,7 @@ export function createMemoryCore(options) {
     clearAffect,
     getAffectSummary,
     getAffectHistory,
+    clearAffectHistory,
     detectConflicts,
     createConsolidationCandidate,
     applyLifecycle,
@@ -1797,5 +1880,7 @@ export function createMemoryCore(options) {
     trashRetentionDays,
     staleAfterDays,
     maxAffectPerOwner,
+    maxAffectHistory,
+    maxAffectWritesPerMinute,
   });
 }

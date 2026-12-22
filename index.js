@@ -13,7 +13,7 @@ import { createMemoryCore, MemoryCoreError, normalizeMemoryText } from "./memory
 import { createPetMemoryProvider, normalizeRecallBudget, previewPetRecall } from "./memory-provider.js";
 import { replayTimelineTrees, searchTimelineTrees, searchWorkspaceFiles } from "./memory-sources.js";
 import { createMemoryHub } from "./memory-hub.js";
-import { createMemoryAffectService, ownerForAgentPreset, ownerForPet } from "./memory-affect.js";
+import { createMemoryAffectService, createAffectPolicyEngine, ownerForAgentPreset, ownerForPet } from "./memory-affect.js";
 import { readDshPetProfiles } from "./dsh-pet-profile.js";
 
 export const name = "memory-book";
@@ -228,7 +228,14 @@ async function checkToolReadPolicy(ctx, hub, source, sessionId, signal) {
 async function resolveAffectToolScope(ctx, exec, signal) {
   const sessionId = exec && exec.agent && exec.agent.session ? exec.agent.session.id : undefined;
   const context = sessionId ? await resolveUnifiedContext(ctx, sessionId, signal) : { agentPreset: null };
-  return { owner: ownerForAgentPreset(context.agentPreset), sessionId: sessionId || null };
+  return { owner: ownerForAgentPreset(context.agentPreset), agentPreset: context.agentPreset || null, sessionId: sessionId || null };
+}
+
+function checkAffectToolPolicy(affectPolicy, scope, operation) {
+  const policy = affectPolicy.policyFor({ agentPreset: scope.agentPreset, sessionId: scope.sessionId });
+  if (operation === "read" && !policy.read) return { blocked: true, policy, reason: "affect read access is disabled by Memory Book affectPolicies for this agent/session." };
+  if (operation === "write" && !policy.write) return { blocked: true, policy, reason: "affect write access is disabled by Memory Book affectPolicies for this agent/session." };
+  return { blocked: false, policy };
 }
 
 async function runUnifiedSearch(ctx, core, payload) {
@@ -395,6 +402,14 @@ async function buildHealth(core, integration, statsInput) {
     store.bytes = stat.size;
     store.modifiedAt = stat.mtimeMs;
   } catch { /* a new store may not exist until the first write */ }
+  const affectStoreFile = core.affectFilePath;
+  const affectStore = { path: affectStoreFile, exists: false, bytes: 0, modifiedAt: null };
+  try {
+    const stat = await fs.stat(affectStoreFile);
+    affectStore.exists = true;
+    affectStore.bytes = stat.size;
+    affectStore.modifiedAt = stat.mtimeMs;
+  } catch { /* the split affect file may not exist until the first affect write */ }
   const snapshotDirectory = path.join(path.dirname(storeFile), path.basename(storeFile, path.extname(storeFile)) + "-snapshots");
   const snapshots = { directory: snapshotDirectory, count: 0, latestAt: null };
   try {
@@ -428,6 +443,7 @@ async function buildHealth(core, integration, statsInput) {
     },
     sourceFeedback: stats.sourceFeedback && typeof stats.sourceFeedback === "object" ? stats.sourceFeedback : {},
     store,
+    affectStore,
     snapshots,
     providers: {
       builtin: providers.filter((provider) => provider.kind === "builtin").length,
@@ -575,6 +591,10 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
   if (action === "affectHistory") {
     const limit = payload && Number.isFinite(payload.limit) ? payload.limit : 30;
     return { ok: true, affectHistory: await core.getAffectHistory({ limit }) };
+  }
+  if (action === "clearAffectHistory") {
+    const result = await core.clearAffectHistory(payload && Number.isFinite(payload.before) ? { before: payload.before } : {});
+    return { ok: true, ...result };
   }
   if (action === "listAffect") {
     const options = {};
@@ -861,8 +881,9 @@ export function apply(ctx, config) {
   const configuredFile = config && typeof config.storeFile === "string" && config.storeFile.trim() !== "" ? config.storeFile.trim() : "";
   const storeFile = configuredFile || process.env.DSH_MEMORY_BOOK_FILE || defaultStorePath();
   const log = ctx.logger || null;
-  const core = createMemoryCore({ filePath: storeFile, log, ...(config && config.trashRetentionDays !== undefined ? { trashRetentionDays: config.trashRetentionDays } : {}), ...(config && config.staleAfterDays !== undefined ? { staleAfterDays: config.staleAfterDays } : {}), ...(config && config.maxAffectPerOwner !== undefined ? { maxAffectPerOwner: config.maxAffectPerOwner } : {}) });
+  const core = createMemoryCore({ filePath: storeFile, log, ...(config && config.trashRetentionDays !== undefined ? { trashRetentionDays: config.trashRetentionDays } : {}), ...(config && config.staleAfterDays !== undefined ? { staleAfterDays: config.staleAfterDays } : {}), ...(config && config.maxAffectPerOwner !== undefined ? { maxAffectPerOwner: config.maxAffectPerOwner } : {}), ...(config && config.maxAffectHistory !== undefined ? { maxAffectHistory: config.maxAffectHistory } : {}), ...(config && config.maxAffectWritesPerMinute !== undefined ? { maxAffectWritesPerMinute: config.maxAffectWritesPerMinute } : {}) });
   const affectService = createMemoryAffectService(core);
+  const affectPolicy = createAffectPolicyEngine(config && config.affectPolicies);
   const hub = createMemoryHub({
     baseSearch: (payload) => runUnifiedSearch(ctx, core, payload),
     sourceFeedback: () => core.getSourceFeedback(),
@@ -1106,6 +1127,8 @@ export function apply(ctx, config) {
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const scope = await resolveAffectToolScope(ctx, exec, exec && exec.signal);
+      const gate = checkAffectToolPolicy(affectPolicy, scope, "read");
+      if (gate.blocked) return "memory_affect_get blocked: " + gate.reason;
       const records = await affectService.list({
         owner: scope.owner,
         ...(args && args.includeExpired === true ? { includeExpired: true } : {}),
@@ -1146,6 +1169,8 @@ export function apply(ctx, config) {
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const scope = await resolveAffectToolScope(ctx, exec, exec && exec.signal);
+      const gate = checkAffectToolPolicy(affectPolicy, scope, "write");
+      if (gate.blocked) return "memory_affect_mark blocked: " + gate.reason;
       const input = args || {};
       const targetType = input.targetType !== undefined ? input.targetType : (input.targetId !== undefined ? "memory" : "persona");
       let targetId = typeof input.targetId === "string" && input.targetId.trim() !== "" ? input.targetId.trim() : undefined;
@@ -1188,6 +1213,8 @@ export function apply(ctx, config) {
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const scope = await resolveAffectToolScope(ctx, exec, exec && exec.signal);
+      const gate = checkAffectToolPolicy(affectPolicy, scope, "write");
+      if (gate.blocked) return "memory_affect_forget blocked: " + gate.reason;
       const id = args && typeof args.id === "string" ? args.id.trim() : "";
       if (id === "") throw new Error("memory_affect_forget: id must be a non-empty string");
       const removed = await affectService.forgetOwn(scope.owner, id, { source: "agent", ...(scope.sessionId ? { sessionId: scope.sessionId } : {}) });

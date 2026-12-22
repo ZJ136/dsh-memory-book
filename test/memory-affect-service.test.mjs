@@ -127,3 +127,58 @@ test("per-owner affect quota allows updates, counts only active markers, and fre
   assert.equal(third.created, true);
   assert.equal((await core.getAffectSummary()).active, 2);
 });
+
+
+test("affect storage is split into <store>-affect.json and legacy combined stores migrate", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-affect-split-test-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, "memories.json");
+  const core = createMemoryCore({ filePath, log: null });
+  const memory = await core.remember({ text: "用户喜欢薄荷茶", kind: "preference" });
+  await core.markAffect({ owner: "persona:maid", targetId: memory.entry.id, salience: 4, tags: ["warm"], source: "manual" });
+  const mainFile = JSON.parse(await fs.readFile(filePath, "utf8"));
+  assert.equal(Object.hasOwn(mainFile, "affect"), false, "the main memory file no longer stores affect");
+  assert.equal(Object.hasOwn(mainFile, "affectHistory"), false);
+  assert.equal(path.basename(core.affectFilePath), "memories-affect.json");
+  const affectFile = JSON.parse(await fs.readFile(core.affectFilePath, "utf8"));
+  assert.equal(affectFile.affect.length, 1);
+  assert.ok(affectFile.affectHistory.length >= 1);
+  const reloaded = createMemoryCore({ filePath, log: null });
+  assert.equal((await reloaded.listAffect({})).length, 1);
+  assert.equal((await reloaded.getAffectHistory({ limit: 10 })).length, affectFile.affectHistory.length);
+
+  const legacyPath = path.join(dir, "legacy.json");
+  await fs.writeFile(legacyPath, JSON.stringify({
+    version: 1,
+    entries: [{ id: "mem_legacy", text: "旧记忆", kind: "fact", scope: "user", status: "active", createdAt: 1, updatedAt: 1 }],
+    affect: [{ id: "aff_legacy", owner: "persona:maid", targetType: "memory", targetId: "mem_legacy", salience: 4, tags: ["warm"], createdAt: 1, updatedAt: 1 }],
+    affectHistory: [{ id: "afl_legacy", at: 1, action: "created", source: "unknown" }],
+  }));
+  const migrated = createMemoryCore({ filePath: legacyPath, log: null });
+  assert.equal((await migrated.listAffect({})).length, 1, "legacy combined affect is readable");
+  assert.equal((await migrated.getAffectHistory({ limit: 10 })).length, 1);
+  const legacyMainAfter = JSON.parse(await fs.readFile(legacyPath, "utf8"));
+  assert.equal(Object.hasOwn(legacyMainAfter, "affect"), false, "legacy main is rewritten without affect after migration");
+  assert.equal(Object.hasOwn(legacyMainAfter, "affectHistory"), false);
+  const legacyAffectAfter = JSON.parse(await fs.readFile(migrated.affectFilePath, "utf8"));
+  assert.equal(legacyAffectAfter.affect.length, 1);
+});
+
+test("affect write rate limit, history cap, and clearAffectHistory work together", async (t) => {
+  let clock = 1000000;
+  const core = await makeCore(t, { maxAffectWritesPerMinute: 2, maxAffectHistory: 3, now: () => clock });
+  await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p1", source: "agent" });
+  await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p2", source: "agent" });
+  await assert.rejects(() => core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p3", source: "agent" }), (error) => error.code === "AFFECT_RATE_LIMIT");
+  clock += 60001;
+  await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p3", source: "agent" });
+  const history = await core.getAffectHistory({ limit: 50 });
+  assert.equal(history.length, 3, "history is capped at the configured limit");
+  assert.deepEqual(history.map((event) => event.action), ["created", "created", "created"]);
+  const cleared = await core.clearAffectHistory();
+  assert.equal(cleared.removed, 3);
+  assert.equal(cleared.remaining, 0);
+  assert.deepEqual(await core.getAffectHistory({ limit: 50 }), []);
+  await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p4", source: "agent" });
+  assert.equal((await core.getAffectHistory({ limit: 50 })).length, 1, "new writes still work after clearing history");
+});

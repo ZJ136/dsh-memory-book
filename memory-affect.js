@@ -26,6 +26,24 @@ export function ownerForPet(petId) {
   return OWNER_PATTERN.test(owner) ? owner : null;
 }
 
+export function createAffectPolicyEngine(policies) {
+  const map = policies && typeof policies === "object" && !Array.isArray(policies) ? policies : {};
+  function apply(result, entry) {
+    if (!entry || typeof entry !== "object") return;
+    if (typeof entry.enabled === "boolean") { result.read = entry.enabled; result.write = entry.enabled; }
+    if (typeof entry.read === "boolean") result.read = entry.read;
+    if (typeof entry.write === "boolean") result.write = entry.write;
+  }
+  function policyFor(meta = {}) {
+    const result = { read: true, write: true, applied: [] };
+    if (map.default) { apply(result, map.default); result.applied.push("default"); }
+    if (meta.agentPreset && map["preset:" + meta.agentPreset]) { apply(result, map["preset:" + meta.agentPreset]); result.applied.push("preset:" + meta.agentPreset); }
+    if (meta.sessionId && map["session:" + meta.sessionId]) { apply(result, map["session:" + meta.sessionId]); result.applied.push("session:" + meta.sessionId); }
+    return result;
+  }
+  return { policyFor };
+}
+
 export function createMemoryAffectService(core) {
   if (!core || typeof core.markAffect !== "function" || typeof core.listAffect !== "function" || typeof core.getAffectSummary !== "function") {
     throw new TypeError("createMemoryAffectService requires a Memory Book core with affect methods");

@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "3.4.0",
-  "description": "A local-first memory control plane for DSH: curated long-term memories, unified search, workbench/consolidation review, redaction/lifecycle, Memory Hub policies, a separate affect partition with owner-scoped tools, provenance and history, owner filtering and injection preview, and an optional dsh-pet bridge with read-only persona profiles (including built-in default fallback), manual memory/persona affect writes, and an opt-in read-only pet affect context.",
+  "version": "3.5.0",
+  "description": "A local-first memory control plane for DSH: curated long-term memories, unified search, workbench/consolidation review, redaction/lifecycle, Memory Hub policies, a separate affect partition with owner-scoped tools, provenance/history/preview, split affect storage, per-owner write rate limiting and affectPolicies, configurable audit-history clearing, and an optional dsh-pet bridge with read-only persona profiles and manual memory/persona affect writes.",
   "type": "module",
   "icon": "./icon.svg",
   "exports": {

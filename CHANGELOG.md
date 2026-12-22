@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.5.0
+
+- Split affect storage: affect records and affectHistory now live in the sibling `<store>-affect.json` file (default memories-affect.json), while memories.json no longer stores affect fields. Loading a legacy combined store migrates it on first load; snapshots remain full-state backups; export/import still includes affect and history. Persist skips rewriting an unchanged domain file to reduce write amplification.
+- Add per-owner rolling write limit maxAffectWritesPerMinute (default 60, 0 disables) with AFFECT_RATE_LIMIT; only successful writes count, and rate-limit state is in memory.
+- Add affectPolicies read/write policy config (default, preset:<name>, session:<id>; merged default -> preset -> session) enforced by memory_affect_get/mark/forget. enabled:false disables both directions. Trusted Host/core callers are not restricted.
+- Add maxAffectHistory (default 500, 0 disables recording) and clearAffectHistory core/Host action plus a two-step Clear history button in the Affect tab. Clearing history does not create another history event; new writes still work after clearing.
+- Add affectStore path/bytes/modifiedAt to health diagnostics, and document split files, policy, limits, migration, and history clearing. 57 tests pass.
+
 ## 3.4.0
 
 - Add append-only affect history (affectHistory, last 500 events) with created/updated/forgotten/cleared/cascade/imported actions. History records action, source, target, revision and removed counts, never note text. It persists, survives reload, is exported/imported, and is exposed by core getAffectHistory and Host affectHistory.
