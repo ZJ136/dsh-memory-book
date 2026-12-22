@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Memory Book",
-    "description": "Cross-session long-term memories and unified search in the composer dock: evidence/provenance, a pending workbench, save-as-candidate, candidate/consolidation review, confirmation conflict warnings, source-level feedback, exclusions, reversible trash, backups, explained and optional hybrid recall, redaction/lifecycle, a Memory Hub with per-agent policies, a separate affect partition that never changes factual memory, and a local provider for dsh-pet."
+    "description": "Cross-session long-term memories and unified search in the composer dock: evidence/provenance, a pending workbench, save-as-candidate, candidate/consolidation review, confirmation conflict warnings, source-level feedback, exclusions, reversible trash, backups, explained and optional hybrid recall, redaction/lifecycle, a Memory Hub with per-agent policies, a separate affect partition with owner-scoped tools that never changes factual memory, and a local provider for dsh-pet."
   }
 }

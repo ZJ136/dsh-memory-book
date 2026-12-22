@@ -188,6 +188,8 @@ window.__ModuleLoader__.load({
         "affect.confirmClear": "确认清空情感分区？",
         "affect.removed": "已移除情感标记。",
         "affect.cleared": "已清空 {count} 条情感标记。",
+        "affect.pruneExpired": "清理 {count} 条过期标记",
+        "affect.pruned": "已清理 {count} 条过期情感标记。",
         "memory.workbench.title": "待处理工作台（{count}）",
         "memory.workbench.hint": "集中查看等待确认、潜在冲突、过期回收站和陈旧记忆；清理或归档前会保留可恢复路径。",
         "memory.workbench.empty": "当前没有需要处理的记忆。",
@@ -427,6 +429,8 @@ window.__ModuleLoader__.load({
         "affect.confirmClear": "Confirm clearing the affect partition?",
         "affect.removed": "Affect marker removed.",
         "affect.cleared": "Cleared {count} affect marker(s).",
+        "affect.pruneExpired": "Prune {count} expired marker(s)",
+        "affect.pruned": "Pruned {count} expired affect marker(s).",
         "memory.workbench.title": "Pending workbench ({count})",
         "memory.workbench.hint": "Review candidates, potential conflicts, expired trash, and stale memories together; cleanup and archiving keep recoverable paths.",
         "memory.workbench.empty": "There is nothing pending for this memory store.",
@@ -1390,6 +1394,21 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const pruneExpiredAffect = async () => {
+        if (affectBusy || memoryBusy) return;
+        setAffectBusy(true);
+        setAffectError(null);
+        try {
+          const payload = await callMemoryApi("clearAffect", { expiredOnly: true });
+          await loadAffect();
+          setAffectNotice(t("affect.pruned", { count: payload.removed || 0 }));
+        } catch (affectPruneError) {
+          setAffectError(t("affect.loadFailed"));
+        } finally {
+          setAffectBusy(false);
+        }
+      };
+
       const clearAffectPartition = async () => {
         if (affectBusy || memoryBusy) return;
         if (!confirmClearAffect) { setConfirmClearAffect(true); setAffectNotice(null); return; }
@@ -1985,9 +2004,10 @@ window.__ModuleLoader__.load({
               ),
             );
           })),
-          affectRecords.length > 0 ? h("div", { className: "dsh-memory-actions" },
-            h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => void clearAffectPartition() },
-              confirmClearAffect ? t("affect.confirmClear") : t("affect.clear")),
+          affectRecords.length > 0 || (affectSummary && affectSummary.expired > 0) ? h("div", { className: "dsh-memory-actions" },
+            affectSummary && affectSummary.expired > 0 ? h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => void pruneExpiredAffect() }, t("affect.pruneExpired", { count: affectSummary.expired })) : null,
+            affectRecords.length > 0 ? h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => void clearAffectPartition() },
+              confirmClearAffect ? t("affect.confirmClear") : t("affect.clear")) : null,
           ) : null,
         );
       }

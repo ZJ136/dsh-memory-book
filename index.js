@@ -13,6 +13,7 @@ import { createMemoryCore, MemoryCoreError, normalizeMemoryText } from "./memory
 import { createPetMemoryProvider } from "./memory-provider.js";
 import { replayTimelineTrees, searchTimelineTrees, searchWorkspaceFiles } from "./memory-sources.js";
 import { createMemoryHub } from "./memory-hub.js";
+import { createMemoryAffectService, ownerForAgentPreset } from "./memory-affect.js";
 
 export const name = "memory-book";
 export const inject = ["tools", "sessionQuery", "webServer"];
@@ -223,6 +224,12 @@ async function checkToolReadPolicy(ctx, hub, source, sessionId, signal) {
  * task trees. Sources are independent: one failure becomes an entry in
  * errors instead of failing the whole search.
  */
+async function resolveAffectToolScope(ctx, exec, signal) {
+  const sessionId = exec && exec.agent && exec.agent.session ? exec.agent.session.id : undefined;
+  const context = sessionId ? await resolveUnifiedContext(ctx, sessionId, signal) : { agentPreset: null };
+  return { owner: ownerForAgentPreset(context.agentPreset), sessionId: sessionId || null };
+}
+
 async function runUnifiedSearch(ctx, core, payload) {
   const startedAt = Date.now();
   const query = normalizeQuery(payload && payload.query);
@@ -561,6 +568,7 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
   if (action === "clearAffect") {
     const result = await core.clearAffect({
       ...(payload && payload.all === true ? { all: true } : {}),
+      ...(payload && payload.expiredOnly === true ? { expiredOnly: true } : {}),
       ...(payload && typeof payload.owner === "string" ? { owner: payload.owner } : {}),
       ...(payload && typeof payload.sessionId === "string" ? { sessionId: payload.sessionId } : {}),
       ...(payload && typeof payload.targetId === "string" ? { targetId: payload.targetId } : {}),
@@ -819,7 +827,8 @@ export function apply(ctx, config) {
   const configuredFile = config && typeof config.storeFile === "string" && config.storeFile.trim() !== "" ? config.storeFile.trim() : "";
   const storeFile = configuredFile || process.env.DSH_MEMORY_BOOK_FILE || defaultStorePath();
   const log = ctx.logger || null;
-  const core = createMemoryCore({ filePath: storeFile, log, ...(config && config.trashRetentionDays !== undefined ? { trashRetentionDays: config.trashRetentionDays } : {}), ...(config && config.staleAfterDays !== undefined ? { staleAfterDays: config.staleAfterDays } : {}) });
+  const core = createMemoryCore({ filePath: storeFile, log, ...(config && config.trashRetentionDays !== undefined ? { trashRetentionDays: config.trashRetentionDays } : {}), ...(config && config.staleAfterDays !== undefined ? { staleAfterDays: config.staleAfterDays } : {}), ...(config && config.maxAffectPerOwner !== undefined ? { maxAffectPerOwner: config.maxAffectPerOwner } : {}) });
+  const affectService = createMemoryAffectService(core);
   const hub = createMemoryHub({
     baseSearch: (payload) => runUnifiedSearch(ctx, core, payload),
     sourceFeedback: () => core.getSourceFeedback(),
@@ -831,6 +840,7 @@ export function apply(ctx, config) {
 
   ctx.provide("memoryBook", core);
   ctx.provide("memoryHub", hub);
+  ctx.provide("memoryAffect", affectService);
   attachPetProvider(ctx, core, integration, log, recallBudget);
 
   ctx.effect(() => ctx.tools.register({
@@ -1041,6 +1051,112 @@ export function apply(ctx, config) {
       return "Recorded " + (args.value === "helpful" ? "helpful" : "not helpful") + " feedback for memory " + id + " (helpful " + entry.feedback.helpful + ", not helpful " + entry.feedback.notHelpful + ").";
     },
   }), "memory-book: memory_feedback tool");
+
+  ctx.effect(() => ctx.tools.register({
+    name: "memory_affect_get",
+    description: "Read your own affect-partition markers for this agent/persona and current session. Owner and session are derived from runtime context; there is no owner argument and other owners/sessions are not visible. Markers carry your own salience (1-5), tags, optional note, target, and expiry. They are expression markers, not factual memories and never change recall or conflict detection.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        includeExpired: { type: "boolean", description: "Also show expired affect markers. Defaults to false." },
+        targetId: { type: "string", description: "Optional target id filter." },
+        targetType: { type: "string", enum: ["memory", "persona", "session"], description: "Optional target type filter." },
+      },
+    },
+    output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+    host: "independent",
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      const scope = await resolveAffectToolScope(ctx, exec, exec && exec.signal);
+      const records = await affectService.list({
+        owner: scope.owner,
+        ...(args && args.includeExpired === true ? { includeExpired: true } : {}),
+        ...(args && typeof args.targetId === "string" && args.targetId !== "" ? { targetId: args.targetId } : {}),
+        ...(args && typeof args.targetType === "string" ? { targetType: args.targetType } : {}),
+      });
+      const visible = records.filter((record) => !record.sessionId || !scope.sessionId || record.sessionId === scope.sessionId);
+      if (visible.length === 0) return "memory_affect_get: no affect markers for " + scope.owner + (scope.sessionId ? " in this session." : ".");
+      const lines = ["memory_affect_get: " + visible.length + " affect marker(s) for " + scope.owner + ". These are expression markers, not factual memories."];
+      for (const record of visible) {
+        lines.push("- " + record.id + " · salience " + record.salience + " · owner " + record.owner + (record.sessionId ? " · session " + record.sessionId : ""));
+        lines.push("   target: " + record.targetType + (record.targetId ? " " + record.targetId : ""));
+        if (Array.isArray(record.tags) && record.tags.length > 0) lines.push("   tags: " + record.tags.join(", "));
+        if (record.note) lines.push("   note: " + clip(record.note, 360));
+        if (Number.isFinite(record.expiresAt)) lines.push("   expiresAt: " + new Date(record.expiresAt).toISOString());
+      }
+      return lines.join("\n");
+    },
+  }), "memory-book: memory_affect_get tool");
+
+  ctx.effect(() => ctx.tools.register({
+    name: "memory_affect_mark",
+    description: "Create or update one of your own affect-partition markers. Use salience 1-5, tags, and an optional short note to express how significant a memory/persona/session feels to this agent. Owner and session are derived from runtime context; you cannot write another owner's partition. This is expression only: it never changes memory content, importance, recall, conflicts, workbench, or memory stats. Do not use it for user facts or preferences; use memory_remember for those and wait for confirmation when required.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        targetType: { type: "string", enum: ["memory", "persona", "session"], description: "Default: memory when targetId is given, otherwise persona." },
+        targetId: { type: "string", description: "Memory id to mark; for session targets the current session is used automatically." },
+        salience: { type: "integer", minimum: 1, maximum: 5, description: "Your own affective priority from 1 to 5. Defaults to 3." },
+        tags: { type: "array", items: { type: "string" }, maxItems: 8, description: "Short affect tags such as important-to-me or warm." },
+        note: { type: "string", maxLength: 500, description: "Optional short note; redacted for secrets before storage." },
+        expiresAt: { type: "integer", description: "Optional epoch milliseconds when this marker expires." },
+      },
+    },
+    output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+    host: "independent",
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      const scope = await resolveAffectToolScope(ctx, exec, exec && exec.signal);
+      const input = args || {};
+      const targetType = input.targetType !== undefined ? input.targetType : (input.targetId !== undefined ? "memory" : "persona");
+      let targetId = typeof input.targetId === "string" && input.targetId.trim() !== "" ? input.targetId.trim() : undefined;
+      if (!["memory", "persona", "session"].includes(targetType)) throw new Error("memory_affect_mark: targetType must be memory, persona, or session");
+      if (targetType === "session") {
+        if (!scope.sessionId) throw new Error("memory_affect_mark: a current session is required for a session target");
+        if (targetId && targetId !== scope.sessionId) throw new Error("memory_affect_mark: cannot mark another session");
+        targetId = scope.sessionId;
+      }
+      if (targetType === "persona" && !targetId) targetId = scope.owner;
+      if (targetType === "memory" && !targetId) throw new Error("memory_affect_mark: targetId is required for a memory target");
+      const result = await affectService.mark({
+        owner: scope.owner,
+        ...(scope.sessionId ? { sessionId: scope.sessionId } : {}),
+        targetType,
+        ...(targetId ? { targetId } : {}),
+        ...(input.salience !== undefined ? { salience: input.salience } : {}),
+        ...(input.tags !== undefined ? { tags: input.tags } : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
+      });
+      return (result.created ? "Created" : "Updated") + " affect marker " + result.record.id + " for " + scope.owner + " (salience " + result.record.salience + (result.record.tags.length ? ", tags " + result.record.tags.join(", ") : "") + "). This is an expression marker; memory content and recall are unchanged.";
+    },
+  }), "memory-book: memory_affect_mark tool");
+
+  ctx.effect(() => ctx.tools.register({
+    name: "memory_affect_forget",
+    description: "Remove one of your own affect-partition markers by id. Only markers owned by this runtime owner and accessible in the current session can be removed; other owners and other sessions are untouched. This never deletes or modifies a factual memory.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        id: { type: "string", description: "The affect marker id shown by memory_affect_get." },
+      },
+      required: ["id"],
+    },
+    output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+    host: "independent",
+    isConcurrencySafe: () => true,
+    async execute(args, exec) {
+      const scope = await resolveAffectToolScope(ctx, exec, exec && exec.signal);
+      const id = args && typeof args.id === "string" ? args.id.trim() : "";
+      if (id === "") throw new Error("memory_affect_forget: id must be a non-empty string");
+      const removed = await affectService.forgetOwn(scope.owner, id, scope.sessionId ? { sessionId: scope.sessionId } : {});
+      if (!removed) return "memory_affect_forget: no removable affect marker " + JSON.stringify(id) + " in this owner/session scope.";
+      return "Removed affect marker " + removed.id + " for " + scope.owner + ". The underlying memory was not changed.";
+    },
+  }), "memory-book: memory_affect_forget tool");
 
   ctx.effect(() => ctx.tools.register({
     name: "memory_provenance",

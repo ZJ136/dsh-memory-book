@@ -13,9 +13,10 @@ async function makeHost(t, setup, config = {}) {
   let routeHandler = null;
   let core = null;
   let hub = null;
+  let affectService = null;
   const ctx = {
     logger: null,
-    provide(name, value) { if (name === "memoryBook") core = value; if (name === "memoryHub") hub = value; },
+    provide(name, value) { if (name === "memoryBook") core = value; if (name === "memoryHub") hub = value; if (name === "memoryAffect") affectService = value; },
     effect(fn) { return fn(); },
     inject() {},
     tools: { register(definition) { tools.set(definition.name, definition); } },
@@ -43,7 +44,7 @@ async function makeHost(t, setup, config = {}) {
       routeHandler(req, res).catch(reject);
     });
   }
-  return { core, hub, tools, route, dir, storeFile };
+  return { core, hub, affectService, tools, route, dir, storeFile };
 }
 
 test("host tools and memory route support reversible forget, explained recall, bulk review, and export/import", async (t) => {
@@ -466,4 +467,64 @@ test("affect actions stay separate from memory, workbench, and health memory cou
 
   response = await host.route({ action: "markAffect", owner: "persona:maid", targetId: "mem_missing", salience: 4 });
   assert.equal(response.status, 404);
+});
+
+
+test("memory_affect tools derive owner/session from runtime and respect owner isolation", async (t) => {
+  const host = await makeHost(t, async () => ({
+    sessionQuery: {
+      async filterSessions(filters) {
+        const id = filters?.[0]?.values?.[0];
+        const presets = { "session-maid-a": "maid", "session-maid-b": "maid", "session-butler": "butler" };
+        return presets[id] ? [{ header: { id, agentPreset: presets[id], cwd: null } }] : [];
+      },
+      async searchSessions() { return { items: [] }; },
+      async readTitleSnapshots() { return []; },
+      async readSession() { return { events: [] }; },
+    },
+  }), { maxAffectPerOwner: 2 });
+
+  assert.equal(typeof host.affectService.getContext, "function");
+  const memory = await host.core.remember({ text: "用户喜欢薄荷茶", kind: "preference", importance: 2 });
+  const memoryBefore = await host.core.get(memory.entry.id);
+  const mark = host.tools.get("memory_affect_mark");
+  const get = host.tools.get("memory_affect_get");
+  const forget = host.tools.get("memory_affect_forget");
+  const execA = { agent: { session: { id: "session-maid-a" } } };
+  const execB = { agent: { session: { id: "session-maid-b" } } };
+  const execButler = { agent: { session: { id: "session-butler" } } };
+
+  const markedText = await mark.execute({ targetId: memory.entry.id, salience: 5, tags: ["important-to-me", "warm"], note: "女仆觉得这条很温暖" }, execA);
+  assert.match(markedText, /Created affect marker aff_/);
+  assert.match(markedText, /persona:maid/);
+  assert.deepEqual(await host.core.get(memory.entry.id), memoryBefore, "an affect tool never changes memory content");
+  assert.equal((await host.core.stats()).active, 1);
+  const records = await host.affectService.list({ owner: "persona:maid" });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].sessionId, "session-maid-a");
+  assert.equal(records[0].targetId, memory.entry.id);
+  assert.equal(records[0].salience, 5);
+
+  const visibleA = await get.execute({}, execA);
+  assert.match(visibleA, /salience 5/);
+  assert.match(visibleA, /important-to-me/);
+  assert.match(visibleA, /warm/);
+  const hiddenB = await get.execute({}, execB);
+  assert.match(hiddenB, /no affect markers for persona:maid/);
+  assert.equal((await get.execute({}, execButler)).includes("persona:maid"), false);
+
+  assert.match(await forget.execute({ id: records[0].id }, execButler), /no removable affect marker/);
+  assert.equal((await host.affectService.list({ owner: "persona:maid" })).length, 1);
+  assert.match(await forget.execute({ id: records[0].id }, execB), /no removable affect marker/);
+  assert.equal((await host.affectService.list({ owner: "persona:maid" })).length, 1);
+  const removedText = await forget.execute({ id: records[0].id }, execA);
+  assert.match(removedText, /Removed affect marker/);
+  assert.equal((await host.affectService.list({ owner: "persona:maid" })).length, 0);
+
+  await host.affectService.mark({ owner: "persona:maid", targetType: "persona", targetId: "persona:maid", salience: 3 });
+  const ownerWideB = await get.execute({}, execB);
+  assert.match(ownerWideB, /1 affect marker/);
+  assert.match(ownerWideB, /target: persona persona:maid/);
+  const context = await host.affectService.getContext({ owner: "persona:maid", sessionId: "session-maid-b" });
+  assert.equal(context.count, 1);
 });

@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "2.1.1",
-  "description": "A local-first memory control plane for DSH: curated long-term memories with evidence/provenance, a pending workbench, unified search across sessions/workspace/Timeline/pet excerpts, candidate/consolidation review, source-level feedback, sensitive-data redaction, lifecycle maintenance, Memory Hub provider routing with per-agent read policies, an optional dsh-pet provider, and a separate affect partition for persona-scoped priorities/tags that never changes factual memory.",
+  "version": "3.0.0",
+  "description": "A local-first memory control plane for DSH: curated long-term memories with evidence/provenance, a pending workbench, unified search, candidate/consolidation review, source-level feedback, redaction/lifecycle, Memory Hub routing with per-agent read policies, an optional dsh-pet provider, and a separate affect partition plus agent-facing affect tools and owner-scoped service that leave factual memory untouched.",
   "type": "module",
   "icon": "./icon.svg",
   "exports": {
@@ -9,7 +9,8 @@
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
-    "./hub": "./memory-hub.js"
+    "./hub": "./memory-hub.js",
+    "./affect": "./memory-affect.js"
   },
   "files": [
     "index.js",
@@ -17,6 +18,7 @@
     "memory-core.js",
     "memory-provider.js",
     "memory-hub.js",
+    "memory-affect.js",
     "memory-hybrid.js",
     "memory-sources.js",
     "cordis.patch.yml",

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.0
+
+- Add memory-affect.js and the separate ctx.memoryAffect service facade (also exported as ./affect): owner-required mark/list/clearOwn, getContext (current session plus owner-wide persona markers), forgetOwn, pruneExpired, and summary. It never exposes a cross-owner or global clear to agents.
+- Add owner-scoped tools memory_affect_get, memory_affect_mark, and memory_affect_forget. Owner and session are derived from runtime context (session header agentPreset plus session id); there is no owner argument. Tools cannot read/write other owners and cannot forget another session's marker. All records stay in the isolated affect partition.
+- Add configurable active affect quota maxAffectPerOwner (default 200). Updating an existing marker is allowed at the limit; new active records throw AFFECT_LIMIT. getAffectSummary reports limit, and clearAffect supports expiredOnly to prune expired markers (exposed in the UI).
+- Add service/tool/quota tests; 42 tests pass. dsh-pet integration remains deferred.
+
 ## 2.1.1
 
 - Fix affect cascade when a consolidation candidate is confirmed: retired original memories now have their affect annotations removed by retireConsolidated, while the active consolidation keeps its own markers.

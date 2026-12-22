@@ -399,6 +399,7 @@ export function createMemoryCore(options) {
   const trashRetentionDays = Number.isFinite(opts.trashRetentionDays) ? Math.max(1, Math.min(3650, Math.floor(opts.trashRetentionDays))) : 30;
   const trashRetentionMs = trashRetentionDays * 24 * 60 * 60 * 1000;
   const staleAfterDays = Number.isFinite(opts.staleAfterDays) ? Math.max(0, Math.min(3650, Math.floor(opts.staleAfterDays))) : 180;
+  const maxAffectPerOwner = Number.isFinite(opts.maxAffectPerOwner) ? Math.max(1, Math.min(1000, Math.floor(opts.maxAffectPerOwner))) : 200;
   const defaultEmbed = typeof opts.embed === "function" ? opts.embed : null;
 
   let state = null;
@@ -837,6 +838,10 @@ export function createMemoryCore(options) {
       if (targetType === "session" && targetId && state.exclusions.sessions.includes(targetId)) throw new MemoryCoreError("this session is excluded from memory", "EXCLUDED");
       const timestamp = now();
       const existing = state.affect.find((record) => record.owner === owner && (record.sessionId || "") === (sessionId || "") && record.targetType === targetType && (record.targetId || "") === (targetId || ""));
+      if (!existing) {
+        const activeForOwner = state.affect.filter((record) => record.owner === owner && !(Number.isFinite(record.expiresAt) && record.expiresAt <= timestamp)).length;
+        if (activeForOwner >= maxAffectPerOwner) throw new MemoryCoreError("affect limit reached for owner (max " + maxAffectPerOwner + ")", "AFFECT_LIMIT");
+      }
       const salience = input.salience !== undefined ? normalizeAffectSalience(input.salience, existing ? existing.salience : 3) : (existing ? existing.salience : 3);
       const tags = input.tags !== undefined ? normalizeAffectTags(input.tags) : (existing ? existing.tags : []);
       let note = existing && existing.note ? existing.note : undefined;
@@ -910,11 +915,13 @@ export function createMemoryCore(options) {
     return serial(async () => {
       await ensureLoaded();
       const opt = options || {};
-      const hasFilter = typeof opt.owner === "string" || typeof opt.sessionId === "string" || typeof opt.targetId === "string" || typeof opt.targetType === "string";
+      const timestamp = now();
+      const hasFilter = typeof opt.owner === "string" || typeof opt.sessionId === "string" || typeof opt.targetId === "string" || typeof opt.targetType === "string" || opt.expiredOnly === true;
       if (opt.all !== true && !hasFilter) throw new MemoryCoreError("clearAffect requires all:true or a filter", "INVALID_INPUT");
       const before = state.affect.length;
       state.affect = state.affect.filter((record) => {
         if (opt.all === true) return false;
+        if (opt.expiredOnly === true && !(Number.isFinite(record.expiresAt) && record.expiresAt <= timestamp)) return true;
         if (typeof opt.owner === "string" && record.owner !== opt.owner) return true;
         if (typeof opt.sessionId === "string" && (record.sessionId || "") !== opt.sessionId) return true;
         if (typeof opt.targetId === "string" && (record.targetId || "") !== opt.targetId) return true;
@@ -942,7 +949,7 @@ export function createMemoryCore(options) {
         active += 1;
         byOwner[record.owner] = (byOwner[record.owner] || 0) + 1;
       }
-      return { total: state.affect.length, active, expired, byOwner };
+      return { total: state.affect.length, active, expired, byOwner, limit: maxAffectPerOwner };
     });
   }
 
@@ -1684,5 +1691,6 @@ export function createMemoryCore(options) {
     setExclusion,
     trashRetentionDays,
     staleAfterDays,
+    maxAffectPerOwner,
   });
 }
