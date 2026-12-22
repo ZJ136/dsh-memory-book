@@ -248,6 +248,8 @@ export function createMemoryCore(options) {
   const filePath = opts.filePath;
   const now = typeof opts.now === "function" ? opts.now : Date.now;
   const log = opts.log || null;
+  const trashRetentionDays = Number.isFinite(opts.trashRetentionDays) ? Math.max(1, Math.min(3650, Math.floor(opts.trashRetentionDays))) : 30;
+  const trashRetentionMs = trashRetentionDays * 24 * 60 * 60 * 1000;
 
   let state = null;
   let chain = Promise.resolve();
@@ -260,7 +262,7 @@ export function createMemoryCore(options) {
 
   function emptyState() {
     const timestamp = now();
-    return { version: 1, createdAt: timestamp, updatedAt: timestamp, entries: [], episodes: [], exclusions: { sessions: [], pets: [] } };
+    return { version: 1, createdAt: timestamp, updatedAt: timestamp, entries: [], episodes: [], exclusions: { sessions: [], pets: [] }, trash: [] };
   }
 
   function sanitizeLoaded(parsed) {
@@ -300,6 +302,16 @@ export function createMemoryCore(options) {
       sessions: Array.isArray(rawExclusions.sessions) ? [...new Set(rawExclusions.sessions.filter((item) => typeof item === "string" && item.trim() !== "").map((item) => item.trim().slice(0, 200)))] : [],
       pets: Array.isArray(rawExclusions.pets) ? [...new Set(rawExclusions.pets.filter((item) => typeof item === "string" && item.trim() !== "").map((item) => item.trim().slice(0, 100)))] : [],
     };
+    const trash = Array.isArray(parsed.trash) ? parsed.trash : [];
+    next.trash = trash
+      .filter((item) => item && typeof item === "object" && (item.kind === "entry" || item.kind === "episode") && item.item && typeof item.item === "object" && typeof item.item.id === "string")
+      .map((item) => ({
+        kind: item.kind,
+        item: structuredClone(item.item),
+        deletedAt: Number.isFinite(item.deletedAt) ? item.deletedAt : now(),
+        expiresAt: Number.isFinite(item.expiresAt) ? item.expiresAt : now() + trashRetentionMs,
+      }))
+      .slice(-500);
     return next;
   }
 
@@ -455,7 +467,10 @@ export function createMemoryCore(options) {
       const index = state.entries.findIndex((entry) => entry.id === id);
       if (index < 0) return null;
       const [removed] = state.entries.splice(index, 1);
-      state.updatedAt = now();
+      const timestamp = now();
+      state.trash.push({ kind: "entry", item: removed, deletedAt: timestamp, expiresAt: timestamp + trashRetentionMs });
+      state.trash = state.trash.slice(-500);
+      state.updatedAt = timestamp;
       await persist();
       return toPublicEntry(removed);
     });
@@ -475,9 +490,102 @@ export function createMemoryCore(options) {
       const index = state.episodes.findIndex((episode) => episode.id === id);
       if (index < 0) return null;
       const [removed] = state.episodes.splice(index, 1);
-      state.updatedAt = now();
+      const timestamp = now();
+      state.trash.push({ kind: "episode", item: removed, deletedAt: timestamp, expiresAt: timestamp + trashRetentionMs });
+      state.trash = state.trash.slice(-500);
+      state.updatedAt = timestamp;
       await persist();
       return structuredClone(removed);
+    });
+  }
+
+  async function listTrash(options) {
+    return serial(async () => {
+      await ensureLoaded();
+      const opt = options || {};
+      const limit = Number.isInteger(opt.limit) ? Math.max(1, Math.min(200, opt.limit)) : 50;
+      const timestamp = now();
+      return state.trash
+        .slice()
+        .sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0))
+        .slice(0, limit)
+        .map((item) => ({ ...structuredClone(item), expired: (item.expiresAt || 0) <= timestamp }));
+    });
+  }
+
+  async function restore(id) {
+    return serial(async () => {
+      await ensureLoaded();
+      if (typeof id !== "string" || id === "") throw new MemoryCoreError("memory id is required", "INVALID_ID");
+      const index = state.trash.findIndex((record) => record.item && record.item.id === id);
+      if (index < 0) return null;
+      const record = state.trash[index];
+      const item = record.item;
+      const timestamp = now();
+      if (record.kind === "entry") {
+        const existing = state.entries.find((entry) => entry.id === id);
+        if (existing) {
+          state.trash.splice(index, 1);
+          state.updatedAt = timestamp;
+          await persist();
+          return { kind: "entry", item: toPublicEntry(existing), restored: false, reason: "already-present" };
+        }
+        const duplicate = state.entries.find((entry) => entry.id !== id && entry.scope === item.scope && (entry.status === "active" || entry.status === "candidate") && normalizeKey(entry.text) === normalizeKey(item.text));
+        if (duplicate) {
+          duplicate.tags = normalizeTags([...(duplicate.tags || []), ...(item.tags || [])]);
+          duplicate.importance = Math.max(duplicate.importance || 1, item.importance || 1);
+          duplicate.pinned = duplicate.pinned === true || item.pinned === true;
+          duplicate.sources = mergeSources(duplicate.sources, Array.isArray(item.sources) ? item.sources : []);
+          if (item.status === "active") { duplicate.status = "active"; duplicate.lastConfirmedAt = timestamp; }
+          duplicate.updatedAt = timestamp;
+          state.trash.splice(index, 1);
+          state.updatedAt = timestamp;
+          await persist();
+          return { kind: "entry", item: toPublicEntry(duplicate), restored: false, merged: true };
+        }
+        state.trash.splice(index, 1);
+        state.entries.push(item);
+        state.updatedAt = timestamp;
+        await persist();
+        return { kind: "entry", item: toPublicEntry(item), restored: true };
+      }
+      if (record.kind === "episode") {
+        const existing = state.episodes.find((episode) => episode.id === id || (episode.petId === item.petId && episode.ts === item.ts));
+        if (existing) {
+          state.trash.splice(index, 1);
+          state.updatedAt = timestamp;
+          await persist();
+          return { kind: "episode", item: structuredClone(existing), restored: false, reason: "already-present" };
+        }
+        state.trash.splice(index, 1);
+        state.episodes.push(item);
+        state.updatedAt = timestamp;
+        await persist();
+        return { kind: "episode", item: structuredClone(item), restored: true };
+      }
+      return null;
+    });
+  }
+
+  async function purgeTrash(options) {
+    return serial(async () => {
+      await ensureLoaded();
+      const opt = options || {};
+      const timestamp = now();
+      let removed = 0;
+      if (opt.all === true) {
+        removed = state.trash.length;
+        state.trash = [];
+      } else if (opt.expiredOnly === true) {
+        const before = state.trash.length;
+        state.trash = state.trash.filter((record) => (record.expiresAt || 0) > timestamp);
+        removed = before - state.trash.length;
+      } else {
+        throw new MemoryCoreError("purgeTrash requires all:true or expiredOnly:true", "INVALID_INPUT");
+      }
+      state.updatedAt = timestamp;
+      await persist();
+      return { removed, remaining: state.trash.length };
     });
   }
 
@@ -533,36 +641,57 @@ export function createMemoryCore(options) {
     return entries;
   }
 
-  async function recall(options) {
+  function recallReasons(entry, query, tokens, timestamp) {
+    const reasons = [];
+    const haystack = entrySearchText(entry);
+    const needle = normalizeKey(query);
+    if (needle !== "" && haystack.includes(needle)) reasons.push("exact phrase");
+    const matched = tokens.filter((token) => haystack.includes(token));
+    if (matched.length > 0) reasons.push("matched: " + matched.slice(0, 8).join(", "));
+    if (entry.pinned) reasons.push("pinned");
+    reasons.push("importance " + (entry.importance || 3));
+    const days = Math.max(0, (timestamp - (entry.updatedAt || 0)) / 86400000);
+    if (days < 1) reasons.push("updated today");
+    else if (days <= 90) reasons.push("updated " + Math.floor(days) + "d ago");
+    return reasons;
+  }
+
+  async function recallDetailed(options) {
     return serial(async () => {
       await ensureLoaded();
       const opt = options || {};
       const query = typeof opt.query === "string" ? opt.query : "";
       const limit = Number.isInteger(opt.limit) ? Math.max(1, Math.min(20, opt.limit)) : 5;
       const includePinned = opt.includePinned !== false;
-      let entries = visibleEntries(filterEntries(state.entries, { scopes: opt.scopes, scope: opt.scope, kinds: opt.kinds, statuses: ["active"] }));
+      const entries = visibleEntries(filterEntries(state.entries, { scopes: opt.scopes, scope: opt.scope, kinds: opt.kinds, statuses: ["active"] }));
       const timestamp = now();
       const tokens = tokensOf(query);
-      const ranked = query.trim() === ""
-        ? entries.slice().sort(compareDefault)
-        : entries.map((entry) => ({
-            entry,
-            score: scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true),
-          })).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || compareDefault(a.entry, b.entry)).map((item) => item.entry);
+      const scored = entries.map((entry) => ({
+        entry,
+        score: query.trim() === "" ? 0 : scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true),
+        reasons: recallReasons(entry, query, tokens, timestamp),
+      })).filter((item) => query.trim() === "" || item.score > 0);
+      scored.sort((a, b) => (query.trim() === "" ? compareDefault(a.entry, b.entry) : (b.score - a.score || compareDefault(a.entry, b.entry))));
+      const byId = new Map(scored.map((item) => [item.entry.id, item]));
       const chosen = [];
       const seen = new Set();
-      const push = (entry) => { if (chosen.length < limit && !seen.has(entry.id)) { seen.add(entry.id); chosen.push(entry); } };
+      const push = (item) => { if (item && chosen.length < limit && !seen.has(item.entry.id)) { seen.add(item.entry.id); chosen.push(item); } };
       if (includePinned) {
         const pinned = entries.filter((entry) => entry.pinned === true).sort(compareDefault).slice(0, Math.min(2, limit));
-        for (const entry of pinned) push(entry);
+        for (const entry of pinned) push(byId.get(entry.id) || { entry, score: 0, reasons: recallReasons(entry, query, tokens, timestamp) });
       }
       if (query.trim() === "" && includePinned) {
-        for (const entry of entries.slice().sort(compareDefault)) push(entry);
+        for (const item of scored) push(item);
       } else {
-        for (const entry of ranked) push(entry);
+        for (const item of scored) push(item);
       }
-      return chosen.map(toPublicEntry);
+      return chosen.map((item) => ({ entry: toPublicEntry(item.entry), score: Math.round(item.score * 100) / 100, reasons: item.reasons }));
     });
+  }
+
+  async function recall(options) {
+    const detailed = await recallDetailed(options);
+    return detailed.map((item) => item.entry);
   }
 
   async function stats() {
@@ -570,7 +699,8 @@ export function createMemoryCore(options) {
       await ensureLoaded();
       const entries = visibleEntries(state.entries);
       const episodes = state.episodes.filter((episode) => !isPetExcluded(episode.petId));
-      const result = { total: entries.length, active: 0, candidate: 0, archived: 0, pinned: 0, episodes: episodes.length, hiddenByExclusion: state.entries.length - entries.length, hiddenEpisodes: state.episodes.length - episodes.length };
+      const timestamp = now();
+      const result = { total: entries.length, active: 0, candidate: 0, archived: 0, pinned: 0, episodes: episodes.length, hiddenByExclusion: state.entries.length - entries.length, hiddenEpisodes: state.episodes.length - episodes.length, trash: state.trash.length, trashEntries: state.trash.filter((record) => record.kind === "entry").length, trashEpisodes: state.trash.filter((record) => record.kind === "episode").length, trashExpired: state.trash.filter((record) => (record.expiresAt || 0) <= timestamp).length };
       for (const entry of entries) {
         result[entry.status] = (result[entry.status] || 0) + 1;
         if (entry.status === "active" && entry.pinned) result.pinned += 1;
@@ -641,6 +771,125 @@ export function createMemoryCore(options) {
     });
   }
 
+  async function bulkReviewCandidates(decision) {
+    return serial(async () => {
+      await ensureLoaded();
+      if (decision !== "confirm" && decision !== "ignore") throw new MemoryCoreError("decision must be confirm or ignore", "INVALID_DECISION");
+      const timestamp = now();
+      const candidates = state.entries.filter((entry) => entry.status === "candidate" && !isEntryExcluded(entry));
+      if (candidates.length === 0) return { decision, count: 0 };
+      if (decision === "confirm") {
+        for (const entry of candidates) {
+          entry.status = "active";
+          entry.lastConfirmedAt = timestamp;
+          entry.updatedAt = timestamp;
+        }
+      } else {
+        const ids = new Set(candidates.map((entry) => entry.id));
+        for (const entry of candidates) state.trash.push({ kind: "entry", item: entry, deletedAt: timestamp, expiresAt: timestamp + trashRetentionMs });
+        state.entries = state.entries.filter((entry) => !ids.has(entry.id));
+        state.trash = state.trash.slice(-500);
+      }
+      state.updatedAt = timestamp;
+      await persist();
+      return { decision, count: candidates.length };
+    });
+  }
+
+  async function writeSnapshot(label) {
+    const directory = path.join(path.dirname(filePath), path.basename(filePath, path.extname(filePath)) + "-snapshots");
+    await fs.mkdir(directory, { recursive: true });
+    const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
+    const safeLabel = String(label || "snapshot").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "snapshot";
+    const target = path.join(directory, "memories-" + stamp + "-" + safeLabel + ".json");
+    await fs.writeFile(target, JSON.stringify(state, null, 2), "utf8");
+    try {
+      const files = (await fs.readdir(directory)).filter((name) => name.startsWith("memories-") && name.endsWith(".json")).sort();
+      for (const name of files.slice(0, Math.max(0, files.length - 20))) await fs.rm(path.join(directory, name), { force: true });
+    } catch { /* snapshot retention is best-effort */ }
+    return target;
+  }
+
+  async function createSnapshot(label) {
+    return serial(async () => {
+      await ensureLoaded();
+      return { path: await writeSnapshot(label || "snapshot"), createdAt: now() };
+    });
+  }
+
+  async function exportData(options) {
+    return serial(async () => {
+      await ensureLoaded();
+      const opt = options || {};
+      const data = {
+        format: "memory-book-export",
+        formatVersion: 1,
+        exportedAt: new Date(now()).toISOString(),
+        entries: state.entries.map(toPublicEntry),
+        episodes: structuredClone(state.episodes),
+        exclusions: { sessions: state.exclusions.sessions.slice(), pets: state.exclusions.pets.slice() },
+      };
+      if (opt.includeTrash === true) data.trash = structuredClone(state.trash);
+      return data;
+    });
+  }
+
+  async function importData(payload, options) {
+    return serial(async () => {
+      await ensureLoaded();
+      if (!payload || typeof payload !== "object" || !Array.isArray(payload.entries)) throw new MemoryCoreError("import data must contain an entries array", "INVALID_IMPORT");
+      if (payload.format !== undefined && payload.format !== "memory-book-export") throw new MemoryCoreError("unsupported import format", "INVALID_IMPORT");
+      const opt = options || {};
+      const mode = opt.mode === "replace" ? "replace" : "merge";
+      const imported = sanitizeLoaded({
+        entries: payload.entries,
+        episodes: Array.isArray(payload.episodes) ? payload.episodes : [],
+        exclusions: payload.exclusions,
+        trash: [],
+      });
+      const timestamp = now();
+      const snapshotPath = opt.snapshot === false ? null : await writeSnapshot("pre-import-" + mode);
+      const counts = { entries: { added: 0, merged: 0, skipped: 0 }, episodes: { added: 0, skipped: 0 } };
+      if (mode === "replace") {
+        state.entries = imported.entries;
+        state.episodes = imported.episodes;
+        state.exclusions = imported.exclusions;
+        counts.entries.added = state.entries.length;
+        counts.episodes.added = state.episodes.length;
+      } else {
+        for (const incoming of imported.entries) {
+          if (state.entries.some((entry) => entry.id === incoming.id)) { counts.entries.skipped += 1; continue; }
+          const duplicate = state.entries.find((entry) => entry.scope === incoming.scope && (entry.status === "active" || entry.status === "candidate") && normalizeKey(entry.text) === normalizeKey(incoming.text));
+          if (duplicate) {
+            duplicate.tags = normalizeTags([...(duplicate.tags || []), ...(incoming.tags || [])]);
+            duplicate.importance = Math.max(duplicate.importance || 1, incoming.importance || 1);
+            duplicate.pinned = duplicate.pinned === true || incoming.pinned === true;
+            duplicate.sources = mergeSources(duplicate.sources, incoming.sources || []);
+            if (incoming.status === "active") { duplicate.status = "active"; duplicate.lastConfirmedAt = timestamp; }
+            duplicate.updatedAt = timestamp;
+            counts.entries.merged += 1;
+          } else {
+            state.entries.push(incoming);
+            counts.entries.added += 1;
+          }
+        }
+        for (const incoming of imported.episodes) {
+          if (state.episodes.some((episode) => episode.id === incoming.id || (episode.petId === incoming.petId && episode.ts === incoming.ts))) { counts.episodes.skipped += 1; continue; }
+          state.episodes.push(incoming);
+          counts.episodes.added += 1;
+        }
+        state.episodes = state.episodes.slice(-MAX_EPISODES);
+        state.exclusions.sessions = [...new Set([...state.exclusions.sessions, ...imported.exclusions.sessions])];
+        state.exclusions.pets = state.exclusions.pets.includes("*") || imported.exclusions.pets.includes("*")
+          ? ["*"]
+          : [...new Set([...state.exclusions.pets, ...imported.exclusions.pets])];
+      }
+      state.updatedAt = timestamp;
+      await persist();
+      return { mode, ...counts, snapshotPath };
+    });
+  }
+
   async function getExclusions() {
     return serial(async () => {
       await ensureLoaded();
@@ -680,11 +929,20 @@ export function createMemoryCore(options) {
     list,
     search,
     recall,
+    recallDetailed,
     stats,
     recordEpisode,
     listEpisodes,
     searchEpisodes,
+    listTrash,
+    restore,
+    purgeTrash,
+    bulkReviewCandidates,
+    createSnapshot,
+    exportData,
+    importData,
     getExclusions,
     setExclusion,
+    trashRetentionDays,
   });
 }

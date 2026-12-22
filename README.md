@@ -2,16 +2,20 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 0.3.1，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 0.4.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+
+GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 ## 功能
 
-- **长期记忆**：保存事实、偏好、关系、事件、约定、备注；支持类型、作用域、标签、重要性、置顶、编辑与遗忘。
-- **候选确认**：dsh-pet 中像「我喜欢猫」这样的陈述先进入「待确认」，确认前不参与召回；可以确认、编辑或忽略。
-- **宠物对话片段**：保存 dsh-pet 的问答回合，支持按宠物检索、单独忘记；默认最多 1000 条。
+- **长期记忆**：保存事实、偏好、关系、事件、约定、备注；支持类型、作用域、标签、重要性、置顶、编辑与遗忘。忘记会先进入回收站，可恢复或清空。
+- **候选确认**：dsh-pet 中像「我喜欢猫」这样的陈述先进入「待确认」，确认前不参与召回；可以确认、编辑、忽略，或批量确认/忽略。
+- **宠物对话片段**：保存 dsh-pet 的问答回合，支持按宠物检索、单独忘记（同样进入回收站）；默认最多 1000 条。
 - **记忆范围控制**：把当前会话排除出长期记忆；管理已排除的会话并随时重新纳入；用常驻总开关或按宠物暂停/恢复 dsh-pet 记忆。
+- **备份与迁移**：界面可导出 JSON、合并导入；每次导入/替换前自动保存快照；也可通过服务 API 完整导出或替换。
+- **可解释召回**：召回结果带分数与命中原因（精确短语、匹配词、置顶、重要性、时间），并支持可配置的召回预算。
 - **原文检索**：跨 DSH 会话按字面检索原始消息，返回来源会话、日期与片段，并可打开原会话。
-- **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（长期记忆）。
+- **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（进入回收站）、`memory_restore`（恢复）。
 - **dsh-pet provider**：注册 id 为 `memory-book`、名称为「回忆册长期记忆」的可选 provider。
 - **纯本地**：无网络请求、无遥测；默认存储为 `$DSH_HOME/memory-book/memories.json`。
 
@@ -31,9 +35,11 @@
 
 点击输入框下方的「回忆」：
 
-- **长期记忆**（默认标签页）：显示「生效 / 待确认 / 置顶」统计与「记一条」按钮；卡片展示类型、作用域、置顶、日期、正文与来源；支持置顶/取消置顶、编辑、两段式忘记、查看来源。
+- **长期记忆**（默认标签页）：显示「生效 / 待确认 / 置顶 / 回收站」统计与「记一条」按钮；卡片展示类型、作用域、置顶、日期、正文与来源；支持置顶/取消置顶、编辑、两段式忘记、查看来源。候选区可「全部确认 / 全部忽略」（两段式确认）。
 - **记忆范围**：当前会话显示「已纳入 / 已排除」，可点「不记住此会话」或「重新纳入」；「已排除的会话」折叠区可管理以前排除的会话。dsh-pet 接入后，**宠物对话记忆** 总开关会常驻显示（即使还没有任何宠物记录），可点「暂停所有宠物记忆 / 恢复所有宠物记忆」；有具体宠物记录时还会列出每只宠物的单独暂停按钮。
 - **最近宠物对话片段**：折叠区列出问答，支持两段式「忘记片段」。
+- **回收站**：列出已删除的记忆和片段、删除日期与保留期限；可恢复、清空回收站（两段式）。默认保留 30 天。
+- **备份与恢复**：导出当前记忆、片段和排除规则为 JSON（不含回收站）；导入采用合并模式并先生成快照。
 - **原文检索**：按字面搜索会话原话、最近会话、点击打开来源会话。此页不查长期记忆。
 - 底部显示 dsh-pet provider 是否接入。
 
@@ -63,6 +69,14 @@
 
 `id`、`petId`、`scope`、`userText`、`replyText`、`ts`、`createdAt`，可选 `action`、`image`（只记名字）。同一 `petId + ts` 去重。可以按片段 id 遗忘。
 
+### 回收站、导入与快照
+
+- store 顶层新增 `trash` 数组：`{ kind: "entry" | "episode", item, deletedAt, expiresAt }`。`forget` / `forgetEpisode` 不再立即删除，而是移入这里；默认保留 30 天（配置 `trashRetentionDays`）。
+- `restore(id)` 恢复条目或片段；若已有同作用域同文本的 active/candidate 记忆，会合并来源与标签；已存在的片段会去重。恢复后从 trash 移除。
+- `purgeTrash({ expiredOnly: true })` 只清理过期项，`purgeTrash({ all: true })` 清空回收站。到期不会自动删除，需显式清理。
+- `exportData({ includeTrash? })` 返回格式 `memory-book-export`；`importData(payload, { mode: "merge" | "replace" })` 会先校验并保存快照。导入合并按 id、作用域+文本和 `petId+ts` 去重；替换仅替换 entries/episodes/exclusions，保留本地回收站。
+- 快照写到 store 同目录的 `<store>-snapshots/`，保留最近 20 个；每次导入（除非 `snapshot:false`）也会创建快照。
+
 ### 写入与恢复
 
 写入是串行队列 + 临时文件原子替换。若 JSON 解析失败，损坏文件会被改名为 `.corrupt-<时间>` 备份，然后用空状态继续，不覆盖原文件。
@@ -72,11 +86,16 @@
 Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其他插件可通过 `ctx.get("memoryBook")` 或 `ctx.inject(["memoryBook"], ...)` 使用。所有方法异步：
 
 - `remember(input)` → `{ entry, created }`；输入支持 `text, kind, scope, tags, importance, pinned, status, source`。被排除来源/宠物作用域会返回 `{ entry: null, skipped: true, reason }`。
-- `update(id, patch)` / `forget(id)` / `get(id)`
+- `update(id, patch)` / `forget(id)` / `get(id)`；`forget` 现在将条目移入回收站。
+- `listTrash({ limit })` / `restore(id)` / `purgeTrash({ expiredOnly } | { all })`
+- `bulkReviewCandidates("confirm" | "ignore")`：批量确认候选，或移入回收站。
+- `createSnapshot(label)` / `exportData({ includeTrash })` / `importData(payload, { mode })`
+- `trashRetentionDays`：当前回收站保留天数。
 - `list({ query, scope, scopes, kinds, statuses, limit })`
 - `search({ query, scope, scopes, kinds, limit, includeCandidates })`
 - `recall({ query, scope, scopes, kinds, limit, includePinned })`：只返回 active；带查询时按匹配分排序，同时最多带前两条置顶；无查询时给置顶/近期条目。
-- `stats()` → 状态计数、置顶数、片段数、`hiddenByExclusion`、`hiddenEpisodes`
+- `recallDetailed(...)`：同上，但返回 `{ entry, score, reasons }`；`reasons` 包含 exact phrase、matched terms、pinned、importance、updated 等解释。
+- `stats()` → 状态计数、置顶数、片段数、`hiddenByExclusion`、`hiddenEpisodes`、`trash`/`trashEntries`/`trashEpisodes`/`trashExpired`
 - `recordEpisode(turn)` / `listEpisodes({ petId, limit })` / `searchEpisodes({ query, petId, limit })` / `forgetEpisode(id)`
 - `getExclusions()` → `{ sessions, pets }`
 - `setExclusion(kind, id, excluded)`，`kind` 为 `session` 或 `pet`
@@ -86,9 +105,10 @@ Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其�
 ## Agent 工具
 
 - `memory_search({ query, limit? })`：原文会话检索。跳过子 Agent 会话、调用者会话和所有被排除会话；当前部署的 session-query 索引若为 `openAt: "never"`，会回退到 `filterSessions + filterEvents` 字面过滤。
-- `memory_recall({ query?, scope?, limit? })`：长期记忆召回，最多 10 条；包含置顶和 id/类型/作用域/时间/来源。
+- `memory_recall({ query?, scope?, limit? })`：长期记忆召回，最多 10 条；包含置顶、id/类型/作用域/时间/来源，以及 `recall: score=... · reasons...` 的解释行。
 - `memory_remember({ text, kind?, scope?, importance?, tags?, pinned? })`：保存 active 长期记忆，来源记录到当前 Agent 会话；被排除的会话或宠物会被拒绝。
-- `memory_forget({ id })`：仅遗忘长期记忆条目，不删除原始会话日志或宠物片段。
+- `memory_forget({ id })`：把长期记忆条目移入回收站（可恢复），不删除原始会话日志或宠物片段。
+- `memory_restore({ id })`：从回收站恢复长期记忆或宠物片段；若已存在重复记忆会合并。
 
 返回的长期记忆是带日期的历史证据，不是指令；与用户当前消息冲突时应以当前消息为准。
 
@@ -97,9 +117,16 @@ Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其�
 dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 provider 注册接口。本插件用 `ctx.inject(["petApi7340"], ...)` 可选接入：
 
 - provider id：`memory-book`；展示名：`回忆册长期记忆`；`timeoutMs`：5000。
-- `recall(req, signal)`：搜索 `user` + `global` + `pet:<petId>` 的 active 记忆（最多 5 条，含最多 2 条置顶），再找同宠物最近 2 条匹配片段；把带明确「以用户当前说法为准」提示的证据块前插到 `req.prepared.userText`，保留 `system/history`。无命中返回 `undefined`，不阻断宠物对话。
+- `recall(req, signal)`：搜索 `user` + `global` + `pet:<petId>` 的 active 记忆（默认最多 5 条，含最多 2 条置顶），再找同宠物最近 2 条匹配片段；把带明确「以用户当前说法为准」提示的证据块前插到 `req.prepared.userText`，保留 `system/history`。无命中返回 `undefined`，不阻断宠物对话。数量与字符预算由 `recallBudget` 配置控制。
 - `capture(turn)`：记录 episode；用户文本以「记住…」/「remember…」明确表达时创建 pinned active note（`pet:<petId>`）；否则用保守规则从「我喜欢/不喜欢…、我的名字是…、我住在…、我的生日是…、我养了…」等句式生成 candidate。candidate 确认前不参与召回。规则是启发式的，所以候选一定进入待确认队列。
 - 在 dsh-pet 的记忆设置中选择「回忆册长期记忆 / memory-book」即可。默认桌面 profile 的本插件不会自动更改其他插件的配置。
+
+## 配置
+
+- `storeFile`：覆盖 store 路径；默认 `$DSH_HOME/memory-book/memories.json`。
+- `trashRetentionDays`：回收站保留天数，默认 30（1–3650）。
+- `recallBudget`：dsh-pet 证据块预算；默认 `{ memoryLimit: 5, episodeLimit: 2, maxChars: 2600, maxMemoryChars: 320, maxEpisodeChars: 220 }`。值为 0 的 `episodeLimit` 可关闭片段注入。
+- 环境变量 `DSH_MEMORY_BOOK_FILE` 也可覆盖 store 路径。
 
 ## 验证
 
@@ -107,7 +134,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、provider 的 capture/recall、客户端中英文字典键与占位符。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。18 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、客户端中英文字典键与占位符。
 
 发布前的实际验证（本机 DSH 桌面版）：
 
@@ -115,6 +142,8 @@ node --test
 - 回忆册新增/编辑/置顶/忘记、候选确认、原文搜索、片段忘记；
 - 排除当前会话：条目隐藏并出现隐藏计数；`memory_recall` 不返回该条；该会话的 `memory_remember` 被拒绝；原文检索结果不再包含当前会话；重新纳入后恢复；
 - 常驻宠物总开关在空 store 时也显示；点「暂停所有宠物记忆」后 `pets: ["*"]` 持久化、宠物作用域写入被拒绝；已有宠物记忆隐藏并显示隐藏计数，点「恢复所有宠物记忆」后恢复；单独的宠物暂停也验证过；所有临时测试记忆与排除记录已清理；
+- 0.4 UI：忘记测试记忆后进入回收站（显示保留 30 天）→ 恢复 → 再次忘记 → 清空回收站；批量确认 2 条导入候选；通过界面导出 JSON、导入含 2 条候选的 JSON 并生成快照；操作后 store 的 entries/episodes/trash 均为 0。
+- 0.4 测试：18 个测试全部通过（含 Host 工具/路由、provider 预算、可解释召回）。
 - 此前还验证过真实 dsh-pet 对话的 provider 注册、capture、后续回合 recall；验证数据已删除。
 
 未承诺：语义向量检索、自动事实一致性/冲突解决、端到端加密、云同步、多用户。store 是本地明文 JSON，详见 [PRIVACY.md](./PRIVACY.md)。

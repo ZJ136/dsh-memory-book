@@ -7,10 +7,10 @@ import path from "node:path";
 import { createMemoryCore, extractCandidateMemories, extractExplicitMemory } from "../memory-core.js";
 import { createPetMemoryProvider } from "../memory-provider.js";
 
-async function makeCore(t) {
+async function makeCore(t, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-test-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
-  return createMemoryCore({ filePath: path.join(dir, "memories.json"), log: null });
+  return createMemoryCore({ filePath: path.join(dir, "memories.json"), log: null, ...options });
 }
 
 test("remember, update, forget, search, and pinned recall", async (t) => {
@@ -168,4 +168,128 @@ test("wildcard pet exclusion pauses every pet and can be resumed", async (t) => 
   assert.equal((await core.listEpisodes({})).length, 2);
   assert.equal((await core.list({})).length, 2);
   assert.equal((await core.stats()).hiddenByExclusion, 0);
+});
+
+
+test("forgetting is reversible through trash for entries and episodes", async (t) => {
+  const core = await makeCore(t);
+  const entry = await core.remember({ text: "可恢复的记忆" });
+  await core.forget(entry.entry.id);
+  assert.equal((await core.list({})).length, 0);
+  const trash = await core.listTrash({});
+  assert.equal(trash.length, 1);
+  assert.equal(trash[0].kind, "entry");
+  assert.equal((await core.stats()).trash, 1);
+  const restored = await core.restore(entry.entry.id);
+  assert.equal(restored.restored, true);
+  assert.equal((await core.list({})).length, 1);
+
+  const ep = await core.recordEpisode({ petId: "main", userText: "x", replyText: "y", ts: 100 });
+  await core.forgetEpisode(ep.episode.id);
+  assert.equal((await core.listTrash({})).some((item) => item.kind === "episode"), true);
+  const restoredEpisode = await core.restore(ep.episode.id);
+  assert.equal(restoredEpisode.kind, "episode");
+  assert.equal((await core.listEpisodes({})).length, 1);
+
+  await core.forget(entry.entry.id);
+  await core.purgeTrash({ all: true });
+  assert.equal((await core.listTrash({})).length, 0);
+});
+
+test("restore merges a duplicate into the existing active memory", async (t) => {
+  const core = await makeCore(t);
+  const first = await core.remember({ text: "重复的记忆", tags: ["a"] });
+  await core.forget(first.entry.id);
+  const second = await core.remember({ text: "重复的记忆", tags: ["b"] });
+  const result = await core.restore(first.entry.id);
+  assert.equal(result.merged, true);
+  assert.equal(result.item.id, second.entry.id);
+  assert.deepEqual(result.item.tags.sort(), ["a", "b"]);
+  assert.equal((await core.list({})).length, 1);
+});
+
+test("expired trash is reported and can be purged selectively", async (t) => {
+  let clock = 1_000_000;
+  const core = await makeCore(t, { now: () => clock, trashRetentionDays: 1 });
+  const entry = await core.remember({ text: "过期测试" });
+  await core.forget(entry.entry.id);
+  clock += 86_400_001;
+  const trash = await core.listTrash({});
+  assert.equal(trash[0].expired, true);
+  assert.equal((await core.stats()).trashExpired, 1);
+  const purged = await core.purgeTrash({ expiredOnly: true });
+  assert.equal(purged.removed, 1);
+  assert.equal((await core.listTrash({})).length, 0);
+});
+
+test("candidates can be reviewed in bulk", async (t) => {
+  const core = await makeCore(t);
+  await core.remember({ text: "候选甲", status: "candidate" });
+  await core.remember({ text: "候选乙", status: "candidate" });
+  const confirmed = await core.bulkReviewCandidates("confirm");
+  assert.equal(confirmed.count, 2);
+  assert.equal((await core.list({})).filter((entry) => entry.status === "active").length, 2);
+  await core.remember({ text: "候选丙", status: "candidate" });
+  const ignored = await core.bulkReviewCandidates("ignore");
+  assert.equal(ignored.count, 1);
+  assert.equal((await core.list({})).length, 2);
+  assert.equal((await core.listTrash({})).length, 1);
+});
+
+test("export/import round-trips data and merge is idempotent", async (t) => {
+  const source = await makeCore(t);
+  const remembered = await source.remember({ text: "可迁移记忆", source: { sessionId: "s-source" } });
+  await source.recordEpisode({ petId: "main", userText: "你好", replyText: "你好呀", ts: 8000 });
+  await source.setExclusion("session", "s-private", true);
+  const payload = await source.exportData({ includeTrash: false });
+  assert.equal(payload.format, "memory-book-export");
+  assert.equal(payload.entries.length, 1);
+  assert.equal(payload.episodes.length, 1);
+
+  const target = await makeCore(t);
+  await target.remember({ text: "本地记忆" });
+  const merged = await target.importData(payload, { mode: "merge" });
+  assert.equal(merged.entries.added, 1);
+  assert.equal(merged.episodes.added, 1);
+  assert.ok(merged.snapshotPath);
+  await fs.stat(merged.snapshotPath);
+  assert.deepEqual(await target.getExclusions(), { sessions: ["s-private"], pets: [] });
+  const again = await target.importData(payload, { mode: "merge", snapshot: false });
+  assert.equal(again.entries.skipped, 1);
+  assert.equal(again.episodes.skipped, 1);
+  assert.equal((await target.list({})).length, 2);
+
+  await target.importData(payload, { mode: "replace" });
+  assert.equal((await target.list({})).length, 1);
+  assert.equal((await target.list({})).some((entry) => entry.id === remembered.entry.id), true);
+  assert.equal((await target.listEpisodes({})).length, 1);
+});
+
+test("recallDetailed explains matches and pinned fallbacks", async (t) => {
+  const core = await makeCore(t);
+  const pinned = await core.remember({ text: "用户住在海边", pinned: true, importance: 5 });
+  const matched = await core.remember({ text: "用户喜欢薄荷茶", importance: 4 });
+  const details = await core.recallDetailed({ query: "薄荷", limit: 5, includePinned: true });
+  const match = details.find((item) => item.entry.id === matched.entry.id);
+  assert.ok(match.score > 0);
+  assert.ok(match.reasons.some((reason) => reason.startsWith("matched:")));
+  const pinnedItem = details.find((item) => item.entry.id === pinned.entry.id);
+  assert.ok(pinnedItem);
+  assert.ok(pinnedItem.reasons.includes("pinned"));
+});
+
+
+test("pet provider recall respects memory, episode, and character budgets", async (t) => {
+  const core = await makeCore(t);
+  await core.remember({ text: "用户喜欢薄荷茶", importance: 4 });
+  await core.remember({ text: "用户喜欢猫", importance: 4 });
+  await core.recordEpisode({ petId: "main", userText: "我喜欢薄荷茶和猫", replyText: "记住了，薄荷茶和猫。", ts: 9000 });
+  const provider = createPetMemoryProvider({ core, recallBudget: { memoryLimit: 1, episodeLimit: 0, maxChars: 240 } });
+  const prepared = { system: "S", history: [], userText: "薄荷茶和猫" };
+  const result = await provider.recall({ petId: "main", userText: "薄荷茶和猫", prepared }, new AbortController().signal);
+  assert.ok(result.userText.includes("以下是从长期记忆中检索到的相关信息"));
+  assert.equal((result.userText.match(/^- \[/gm) || []).length, 1);
+  assert.equal(result.userText.includes("[相关宠物对话片段]"), false);
+  assert.ok(result.userText.length < 500);
+  assert.ok(result.userText.endsWith(prepared.userText));
 });

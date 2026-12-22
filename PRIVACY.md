@@ -8,9 +8,11 @@ By default the store is `$DSH_HOME/memory-book/memories.json` (on Windows, typic
 
 - long-term memory text, tags, notes, and sources (session ids, event sequence numbers, pet turn timestamps, quoted text);
 - pet conversation episodes with user and pet reply text;
-- memory exclusions (session ids and pet ids; `pets: ["*"]` means all pet memory is paused).
+- memory exclusions (session ids and pet ids; `pets: ["*"]` means all pet memory is paused);
+- deleted memories and pet excerpts in the trash (full original content, kept for 30 days by default);
+- automatic snapshot files in `<store>-snapshots/` and any JSON files you export.
 
-Treat this file as private user data. It is not encrypted at rest. Protect the DSH home directory and backups accordingly.
+Treat this file as private user data. It is not encrypted at rest. Snapshots and exported JSON contain the same kinds of data. Protect the DSH home directory, backups, and export files accordingly. The plugin keeps at most 20 snapshots in the store directory.
 
 ## Network and telemetry
 
@@ -18,7 +20,7 @@ The Memory Book plugin makes no network requests and has no telemetry. It uses D
 
 ## Exclusions
 
-Excluding a conversation hides its raw search results and memories whose sources are all from that conversation. Excluding a pet hides its episodes and pet-scoped memories and stops new capture. Exclusions are reversible and do not delete stored data. Use the Memory Book's forget controls or remove the store file if you need deletion. Raw DSH session history and dsh-pet's own memory store are separate and are not deleted by Memory Book's forget actions.
+Excluding a conversation hides its raw search results and memories whose sources are all from that conversation. Excluding a pet hides its episodes and pet-scoped memories and stops new capture. Exclusions are reversible and do not delete stored data. Forget moves items to the trash; empty the trash (or let them expire and purge) for actual deletion. Snapshots and exports are separate copies: remove them too if you need complete deletion. Raw DSH session history and dsh-pet's own memory store are separate and are not deleted by Memory Book's forget actions.
 
 ## Contributing safely
 

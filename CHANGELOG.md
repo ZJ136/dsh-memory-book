@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Make forgetting reversible: entries and pet excerpts move to a trash with a 30-day default retention (`trashRetentionDays`), restore, duplicate merging, expiry reporting, selective/all purge, and a UI trash panel with two-step empty.
+- Add JSON export/import (merge or replace), automatic snapshots before imports, snapshot rotation, a 4 MB import limit, and a Backup & restore panel in the Memory dialog.
+- Add bulk candidate review (confirm all / ignore all with confirmation) and trash-aware health stats.
+- Add `recallDetailed()` with score and match reasons; `memory_recall` now shows why each memory was chosen.
+- Add configurable dsh-pet recall budgets (`memoryLimit`, `episodeLimit`, `maxChars`, `maxMemoryChars`, `maxEpisodeChars`) and a `memory_restore` tool.
+- Add Host route/tool tests and six new core tests; 18 tests pass.
+
 ## 0.3.1
 
 - Make the pet memory pause control always visible in the Memory scope panel when dsh-pet is connected, even before any pet history exists.

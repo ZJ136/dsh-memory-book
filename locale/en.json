@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Memory Book",
-    "description": "Manage shared long-term memories and recall exact DSH session excerpts from the composer dock. Exclude conversations or pets from memory, review candidates and sources, forget memories, and expose a local memory provider for dsh-pet and other consumers."
+    "description": "Manage shared long-term memories and recall exact DSH session excerpts from the composer dock: exclusions, reversible trash, backups/import, candidate review, explained recall, and a local memory provider for dsh-pet."
   }
 }

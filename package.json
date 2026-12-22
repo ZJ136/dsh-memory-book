@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "0.3.1",
-  "description": "A local-first shared memory layer for DSH: curated long-term memories, grounded raw session recall, session and pet exclusions, agent tools, and an optional dsh-pet memory provider.",
+  "version": "0.4.0",
+  "description": "A local-first shared memory layer for DSH: curated long-term memories, grounded recall, session and pet exclusions, reversible trash, backup/import, candidate review, explained recall, agent tools, and an optional dsh-pet provider.",
   "type": "module",
   "icon": "./icon.svg",
   "exports": {
@@ -52,5 +52,13 @@
   ],
   "scripts": {
     "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZJ136/dsh-memory-book.git"
+  },
+  "homepage": "https://github.com/ZJ136/dsh-memory-book#readme",
+  "bugs": {
+    "url": "https://github.com/ZJ136/dsh-memory-book/issues"
   }
 }

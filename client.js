@@ -90,6 +90,34 @@ window.__ModuleLoader__.load({
         "memory.forgetEpisode": "忘记片段",
         "memory.confirmForgetEpisode": "确认忘记片段",
         "memory.episodeForgotten": "已忘记宠物对话片段。",
+        "memory.trashCount": "回收站 {count}",
+        "memory.trash.summary": "回收站 · {count}",
+        "memory.trash.empty": "回收站是空的。",
+        "memory.trash.entry": "记忆",
+        "memory.trash.episode": "对话片段",
+        "memory.trash.deletedAt": "删除于 {when}",
+        "memory.trash.expired": "已过期",
+        "memory.trash.restore": "恢复",
+        "memory.trash.restored": "已恢复。",
+        "memory.trash.restoredMerged": "已恢复并合并到现有记忆。",
+        "memory.trash.alreadyPresent": "这条内容已经存在。",
+        "memory.trash.clear": "清空回收站",
+        "memory.trash.clearAgain": "确认清空？",
+        "memory.trash.cleared": "已清空回收站。",
+        "memory.trash.retention": "删除后默认保留 {days} 天，可随时恢复。",
+        "memory.candidate.confirmAll": "全部确认",
+        "memory.candidate.confirmAllAgain": "再次点击确认全部",
+        "memory.candidate.ignoreAll": "全部忽略",
+        "memory.candidate.ignoreAllAgain": "再次点击忽略全部",
+        "memory.candidate.bulkConfirmed": "已确认 {count} 条候选。",
+        "memory.candidate.bulkIgnored": "已忽略 {count} 条候选（已移入回收站）。",
+        "memory.backup.title": "备份与恢复",
+        "memory.backup.note": "导出会下载当前长期记忆、宠物片段和排除规则（不含回收站）。导入采用合并模式，并会先保存快照。",
+        "memory.backup.export": "导出备份",
+        "memory.backup.import": "导入合并",
+        "memory.backup.exported": "已导出备份。",
+        "memory.backup.imported": "已导入：{entries} 条记忆、{episodes} 条片段。",
+        "memory.backup.importError": "导入失败：请选择 Memory Book 导出的 JSON 文件。",
         "memory.scope.title": "记忆范围",
         "memory.scope.current": "当前会话：{title}",
         "memory.scope.currentUnknown": "当前会话",
@@ -200,6 +228,34 @@ window.__ModuleLoader__.load({
         "memory.forgetEpisode": "Forget excerpt",
         "memory.confirmForgetEpisode": "Confirm forget",
         "memory.episodeForgotten": "Pet excerpt forgotten.",
+        "memory.trashCount": "Trash {count}",
+        "memory.trash.summary": "Trash · {count}",
+        "memory.trash.empty": "Trash is empty.",
+        "memory.trash.entry": "Memory",
+        "memory.trash.episode": "Conversation excerpt",
+        "memory.trash.deletedAt": "Deleted {when}",
+        "memory.trash.expired": "Expired",
+        "memory.trash.restore": "Restore",
+        "memory.trash.restored": "Restored.",
+        "memory.trash.restoredMerged": "Restored and merged into an existing memory.",
+        "memory.trash.alreadyPresent": "That item is already present.",
+        "memory.trash.clear": "Empty trash",
+        "memory.trash.clearAgain": "Confirm empty trash?",
+        "memory.trash.cleared": "Trash emptied.",
+        "memory.trash.retention": "Deleted items are kept for {days} days by default and can be restored.",
+        "memory.candidate.confirmAll": "Confirm all",
+        "memory.candidate.confirmAllAgain": "Click again to confirm all",
+        "memory.candidate.ignoreAll": "Ignore all",
+        "memory.candidate.ignoreAllAgain": "Click again to ignore all",
+        "memory.candidate.bulkConfirmed": "Confirmed {count} candidates.",
+        "memory.candidate.bulkIgnored": "Ignored {count} candidates (moved to trash).",
+        "memory.backup.title": "Backup & restore",
+        "memory.backup.note": "Export downloads memories, pet excerpts, and exclusions (trash excluded). Import merges data and creates a snapshot first.",
+        "memory.backup.export": "Export backup",
+        "memory.backup.import": "Import (merge)",
+        "memory.backup.exported": "Backup exported.",
+        "memory.backup.imported": "Imported {entries} memories and {episodes} excerpts.",
+        "memory.backup.importError": "Import failed: choose a JSON file exported by Memory Book.",
         "memory.scope.title": "Memory scope",
         "memory.scope.current": "Current conversation: {title}",
         "memory.scope.currentUnknown": "Current conversation",
@@ -300,6 +356,10 @@ window.__ModuleLoader__.load({
       ".dsh-memory-excluded summary { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; cursor: pointer; }",
       ".dsh-memory-excluded-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0 0; }",
       ".dsh-memory-pets { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 8px; }",
+      ".dsh-memory-section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }",
+      ".dsh-memory-section-head .dsh-memory-actions { margin-top: 0; }",
+      ".dsh-memory-trash { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 8px; }",
+      ".dsh-memory-trash summary { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; cursor: pointer; }",
       "@media (max-width: 460px) { .dsh-memory-overlay { padding: 0; } .dsh-memory-dialog { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; padding: 12px; gap: 10px; } }",
     ].join("\n");
 
@@ -400,6 +460,10 @@ window.__ModuleLoader__.load({
       const [formScope, setFormScope] = useState("user");
       const [formPinned, setFormPinned] = useState(false);
       const [confirmForgetId, setConfirmForgetId] = useState(null);
+      const [memoryTrash, setMemoryTrash] = useState([]);
+      const [trashRetentionDays, setTrashRetentionDays] = useState(30);
+      const [confirmBulkAction, setConfirmBulkAction] = useState(null);
+      const [confirmTrashClear, setConfirmTrashClear] = useState(false);
       const triggerRef = useRef(null);
       const dialogRef = useRef(null);
       const overlayRef = useRef(null);
@@ -407,6 +471,7 @@ window.__ModuleLoader__.load({
       const wasOpenRef = useRef(false);
       const abortRef = useRef(null);
       const memoryAbortRef = useRef(null);
+      const fileInputRef = useRef(null);
       const titleId = "dsh-memory-title-" + String(useId()).replace(/[^a-zA-Z0-9_-]/g, "");
 
       const closeDialog = () => {
@@ -505,6 +570,8 @@ window.__ModuleLoader__.load({
         if (Array.isArray(payload.episodes)) setMemoryEpisodes(payload.episodes);
         if (payload.integration) setMemoryIntegration(payload.integration);
         if (payload.exclusions) setExclusions(payload.exclusions);
+        if (Array.isArray(payload.trash)) setMemoryTrash(payload.trash);
+        if (Number.isFinite(payload.trashRetentionDays)) setTrashRetentionDays(payload.trashRetentionDays);
       };
 
       const callMemoryApi = async (action, fields, signal) => {
@@ -733,6 +800,108 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const restoreTrashItem = async (id) => {
+        if (memoryBusy) return;
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("restore", { id });
+          applyMemorySnapshot(payload);
+          const result = payload.restoredResult;
+          const key = result && result.merged ? "memory.trash.restoredMerged" : result && result.restored === false ? "memory.trash.alreadyPresent" : "memory.trash.restored";
+          setMemoryNotice(t(key));
+        } catch (restoreError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const clearTrash = async () => {
+        if (memoryBusy) return;
+        if (!confirmTrashClear) { setConfirmTrashClear(true); setMemoryNotice(null); return; }
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("purgeTrash", { all: true });
+          applyMemorySnapshot(payload);
+          setConfirmTrashClear(false);
+          setMemoryNotice(t("memory.trash.cleared"));
+        } catch (trashError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const reviewCandidates = async (decision) => {
+        if (memoryBusy) return;
+        if (confirmBulkAction !== decision) { setConfirmBulkAction(decision); setMemoryNotice(null); return; }
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("bulkCandidates", { decision });
+          applyMemorySnapshot(payload);
+          setConfirmBulkAction(null);
+          setMemoryNotice(t(decision === "confirm" ? "memory.candidate.bulkConfirmed" : "memory.candidate.bulkIgnored", { count: payload.changed || 0 }));
+        } catch (bulkError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const exportMemories = async () => {
+        if (memoryBusy) return;
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("export", { includeTrash: false });
+          const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement("a");
+          anchor.href = url;
+          anchor.download = "memory-book-export-" + new Date().toISOString().slice(0, 10) + ".json";
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          URL.revokeObjectURL(url);
+          setMemoryNotice(t("memory.backup.exported"));
+        } catch (exportError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const importMemories = async (event) => {
+        const input = event.target;
+        const file = input.files && input.files[0];
+        if (!file || memoryBusy) return;
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const data = JSON.parse(await file.text());
+          const payload = await callMemoryApi("import", { mode: "merge", data });
+          applyMemorySnapshot(payload);
+          const result = payload.importResult || { entries: {}, episodes: {} };
+          setMemoryNotice(t("memory.backup.imported", {
+            entries: (result.entries.added || 0) + (result.entries.merged || 0),
+            episodes: result.episodes.added || 0,
+          }));
+        } catch (importError) {
+          setMemoryError(t("memory.backup.importError"));
+        } finally {
+          setMemoryBusy(false);
+          try { input.value = ""; } catch { /* ignore */ }
+        }
+      };
+
       const titleOf = (row) => (row && (row.displayTitle || row.title)) || t("result.fallbackTitle");
       const sourceText = (entry) => {
         const source = Array.isArray(entry.sources) ? entry.sources[0] : null;
@@ -777,8 +946,10 @@ window.__ModuleLoader__.load({
         ? t("memory.scope.petsAllExcluded")
         : (someKnownPetsPaused ? t("memory.scope.petsSomeExcluded") : t("memory.scope.included"));
       const hiddenCount = Number(statValues.hiddenByExclusion) || 0;
+      const trashCount = Number(statValues.trash) || memoryTrash.length;
       const statsText = t("memory.stats", { active: statValues.active || 0, candidate: statValues.candidate || 0, pinned: statValues.pinned || 0 })
-        + (hiddenCount > 0 ? " · " + t("memory.hiddenCount", { count: hiddenCount }) : "");
+        + (hiddenCount > 0 ? " · " + t("memory.hiddenCount", { count: hiddenCount }) : "")
+        + (trashCount > 0 ? " · " + t("memory.trashCount", { count: trashCount }) : "");
 
       let rawBody = null;
       if (searching) {
@@ -884,7 +1055,15 @@ window.__ModuleLoader__.load({
         const sections = [];
         if (candidateMemories.length > 0) {
           sections.push(h("div", { key: "candidates" },
-            h("h3", { className: "dsh-memory-section-title" }, t("memory.section.candidates", { count: candidateMemories.length })),
+            h("div", { className: "dsh-memory-section-head" },
+              h("h3", { className: "dsh-memory-section-title" }, t("memory.section.candidates", { count: candidateMemories.length })),
+              h("div", { className: "dsh-memory-actions" },
+                h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => reviewCandidates("confirm") },
+                  confirmBulkAction === "confirm" ? t("memory.candidate.confirmAllAgain") : t("memory.candidate.confirmAll")),
+                h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => reviewCandidates("ignore") },
+                  confirmBulkAction === "ignore" ? t("memory.candidate.ignoreAllAgain") : t("memory.candidate.ignoreAll")),
+              ),
+            ),
             h("ul", { className: "dsh-memory-results" }, candidateMemories.map(renderMemoryCard)),
           ));
         }
@@ -913,6 +1092,39 @@ window.__ModuleLoader__.load({
                 h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => forgetEpisode(episode.id) },
                   confirmForgetId === episode.id ? t("memory.confirmForgetEpisode") : t("memory.forgetEpisode"))),
             )),
+          ),
+        );
+      }
+
+      if (memoryEntries !== null && (memoryTrash.length > 0 || trashCount > 0)) {
+        memoryBody = h(React.Fragment, null,
+          memoryBody,
+          h("details", { className: "dsh-memory-trash" },
+            h("summary", null, t("memory.trash.summary", { count: trashCount })),
+            h("p", { className: "dsh-memory-scope-note" }, t("memory.trash.retention", { days: trashRetentionDays })),
+            memoryTrash.length === 0
+              ? h("p", { className: "dsh-memory-status" }, t("memory.trash.empty"))
+              : memoryTrash.map((record) => {
+                  const item = record.item || {};
+                  const isEntry = record.kind === "entry";
+                  const label = isEntry
+                    ? shortenText(item.text || "", 360)
+                    : t("memory.episode.user", { text: shortenText(item.userText || "", 220) });
+                  return h("div", { key: record.kind + ":" + item.id, className: "dsh-memory-episode" },
+                    h("p", { className: "dsh-memory-result-when" },
+                      (isEntry ? t("memory.trash.entry") : t("memory.trash.episode")) + " · "
+                      + t("memory.trash.deletedAt", { when: formatWhen(record.deletedAt) })
+                      + (record.expired ? " · " + t("memory.trash.expired") : "")),
+                    h("p", { className: "dsh-memory-episode-text" }, label),
+                    h("div", { className: "dsh-memory-actions" },
+                      h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => restoreTrashItem(item.id) }, t("memory.trash.restore")),
+                    ),
+                  );
+                }),
+            memoryTrash.length > 0 ? h("div", { className: "dsh-memory-actions" },
+              h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: clearTrash },
+                confirmTrashClear ? t("memory.trash.clearAgain") : t("memory.trash.clear")),
+            ) : null,
           ),
         );
       }
@@ -1066,6 +1278,21 @@ window.__ModuleLoader__.load({
         memoryScopePanel,
         memoryForm,
         memoryBody,
+        h("details", { className: "dsh-memory-trash" },
+          h("summary", null, t("memory.backup.title")),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.backup.note")),
+          h("div", { className: "dsh-memory-actions" },
+            h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => void exportMemories() }, t("memory.backup.export")),
+            h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => { if (fileInputRef.current) fileInputRef.current.click(); } }, t("memory.backup.import")),
+          ),
+          h("input", {
+            ref: fileInputRef,
+            type: "file",
+            accept: ".json,application/json",
+            style: { display: "none" },
+            onChange: (event) => { void importMemories(event); },
+          }),
+        ),
         memoryIntegration ? h("p", { className: "dsh-memory-foot" },
           memoryIntegration.petProviderRegistered ? t("memory.integration.on") : t("memory.integration.off"),
           memoryIntegration.error ? " · " + t("memory.integration.error", { error: memoryIntegration.error }) : "",
