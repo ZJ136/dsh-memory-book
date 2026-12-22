@@ -13,7 +13,8 @@ import { createMemoryCore, MemoryCoreError, normalizeMemoryText } from "./memory
 import { createPetMemoryProvider } from "./memory-provider.js";
 import { replayTimelineTrees, searchTimelineTrees, searchWorkspaceFiles } from "./memory-sources.js";
 import { createMemoryHub } from "./memory-hub.js";
-import { createMemoryAffectService, ownerForAgentPreset } from "./memory-affect.js";
+import { createMemoryAffectService, ownerForAgentPreset, ownerForPet } from "./memory-affect.js";
+import { readDshPetProfiles } from "./dsh-pet-profile.js";
 
 export const name = "memory-book";
 export const inject = ["tools", "sessionQuery", "webServer"];
@@ -540,10 +541,30 @@ async function buildWorkbench(core) {
 
 async function handleMemoryAction(core, integration, payload, ctx, hub) {
   const action = payload && typeof payload.action === "string" ? payload.action : "";
-  if (integration && integration.healthCache && !["list", "health", "conflicts", "unified", "export", "workbench", "provenance", "listAffect"].includes(action)) integration.healthCache.value = null;
+  if (integration && integration.healthCache && !["list", "health", "conflicts", "unified", "export", "workbench", "provenance", "listAffect", "petProfiles"].includes(action)) integration.healthCache.value = null;
   if (action === "health") return { ok: true, health: await getHealthSnapshot(core, integration) };
   if (action === "workbench") return await buildWorkbench(core);
   if (action === "provenance") return await core.getProvenance(payload && payload.id);
+  if (action === "petProfiles") {
+    const profiles = await readDshPetProfiles(integration && integration.dshPetDataDir ? { dataDir: integration.dshPetDataDir } : {});
+    return { ok: true, ...profiles };
+  }
+  if (action === "markPetAffect") {
+    const petId = payload && typeof payload.petId === "string" ? payload.petId.trim() : "";
+    const owner = ownerForPet(petId);
+    if (!owner) throw new MemoryCoreError("valid petId is required", "INVALID_PET");
+    if (payload && payload.targetType !== undefined && !["memory", "persona"].includes(payload.targetType)) throw new MemoryCoreError("pet affect targetType must be memory or persona", "INVALID_TARGET_TYPE");
+    const targetType = payload && payload.targetType === "persona" ? "persona" : "memory";
+    let targetId = payload && typeof payload.targetId === "string" ? payload.targetId.trim() : "";
+    if (targetType === "persona" && targetId === "") targetId = owner;
+    if (targetType === "memory" && targetId === "") throw new MemoryCoreError("memory targetId is required", "INVALID_TARGET");
+    const input = { owner, targetType, targetId };
+    for (const key of ["salience", "tags", "note", "expiresAt"]) {
+      if (payload && payload[key] !== undefined) input[key] = payload[key];
+    }
+    const result = await core.markAffect(input);
+    return { ok: true, affectRecord: result.record, created: result.created === true, affectSummary: await core.getAffectSummary() };
+  }
   if (action === "listAffect") {
     const options = {};
     if (typeof payload.owner === "string" && payload.owner.trim() !== "") options.owner = payload.owner.trim();
@@ -836,6 +857,7 @@ export function apply(ctx, config) {
   });
   const integration = { petProviderId: "memory-book", petProviderRegistered: false, error: null, healthCache: { value: null, at: 0 } };
   integration.hub = hub;
+  if (config && typeof config.dshPetDataDir === "string" && config.dshPetDataDir.trim() !== "") integration.dshPetDataDir = config.dshPetDataDir.trim();
   const recallBudget = config && config.recallBudget && typeof config.recallBudget === "object" ? config.recallBudget : undefined;
 
   ctx.provide("memoryBook", core);

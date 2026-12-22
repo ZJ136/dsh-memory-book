@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2.0
+
+- Add dsh-pet-profile.js (./pet-profile export): a read-only reader for dsh-pet user persona settings. It parses JSONC, mirrors instance-then-entry whisperPrompt fallback, includes pet pack configs, returns name/owner/persona/source, and never copies persona text into Memory Book. Only user-level config is read (no package default fallback).
+- Add Host actions petProfiles and markPetAffect. markPetAffect requires a valid petId and derives owner pet:<petId>; it supports memory and persona targets and is subject to affect quota, pause/exclusion, validation and expiry rules.
+- Affect tab now shows read-only dsh-pet persona cards (with display names and owner labels) and a manual "Add pet affect marker" form for explicit user writes. This is a manual bridge only: dsh-pet 0.4.14 still has no native affect write hook and no automatic emotion inference is added.
+- Add optional config dshPetDataDir (default DSH_PET_DATA_DIR or $DSH_HOME/dsh-pet). Add tests for JSONC, persona fallback, pet packs, Host actions, invalid/paused pet rejection; 50 tests pass.
+
 ## 3.1.0
 
 - Add an opt-in read-only dsh-pet affect pilot: with recallBudget.affectLimit > 0 the pet provider reads its own pet:<petId> affect records and appends a separate, bounded feelings block for already-recalled memories. Defaults to 0 (off); maxAffectChars defaults to 280.

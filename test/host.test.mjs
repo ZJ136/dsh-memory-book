@@ -528,3 +528,44 @@ test("memory_affect tools derive owner/session from runtime and respect owner is
   const context = await host.affectService.getContext({ owner: "persona:maid", sessionId: "session-maid-b" });
   assert.equal(context.count, 1);
 });
+
+
+test("petProfiles and markPetAffect expose read-only dsh-pet persona and manual pet affect writes", async (t) => {
+  const petDir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-pet-profile-host-"));
+  t.after(() => fs.rm(petDir, { recursive: true, force: true }));
+  await fs.writeFile(path.join(petDir, "main-config.jsonc"), "{ \"pets\": [{ \"id\": \"main\", \"name\": \"小鲸\", \"whisperPrompt\": \"温柔、好奇的小鲸\" }] }");
+  const host = await makeHost(t, undefined, { dshPetDataDir: petDir });
+  const memory = await host.core.remember({ text: "用户喜欢薄荷茶", kind: "preference" });
+
+  let response = await host.route({ action: "petProfiles" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.available, true);
+  assert.equal(response.body.profiles.length, 1);
+  assert.equal(response.body.profiles[0].owner, "pet:main");
+  assert.equal(response.body.profiles[0].name, "小鲸");
+  assert.equal(response.body.profiles[0].persona, "温柔、好奇的小鲸");
+  assert.equal(response.body.profiles[0].personaSource, "instance");
+
+  response = await host.route({ action: "markPetAffect", petId: "main", targetId: memory.entry.id, salience: 5, tags: ["warm"], note: "和主人喝茶很开心" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.affectRecord.owner, "pet:main");
+  assert.equal(response.body.affectRecord.sessionId, undefined);
+  assert.equal(response.body.affectRecord.targetId, memory.entry.id);
+  assert.equal(response.body.affectRecord.salience, 5);
+  assert.equal((await host.core.listAffect({ owner: "pet:main" })).length, 1);
+
+  response = await host.route({ action: "markPetAffect", petId: "main", targetType: "persona", salience: 3, tags: ["identity"] });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.affectRecord.targetType, "persona");
+  assert.equal(response.body.affectRecord.targetId, "pet:main");
+
+  response = await host.route({ action: "markPetAffect", petId: "bad id", targetId: memory.entry.id, salience: 3 });
+  assert.equal(response.status, 400);
+  assert.equal(response.body.code, "INVALID_PET");
+
+  await host.core.setExclusion("pet", "main", true);
+  response = await host.route({ action: "markPetAffect", petId: "main", targetId: memory.entry.id, salience: 4 });
+  assert.equal(response.status, 400);
+  assert.equal(response.body.code, "EXCLUDED");
+  assert.equal((await host.core.listAffect({ owner: "pet:main" })).length, 2, "paused writes do not change existing markers");
+});
