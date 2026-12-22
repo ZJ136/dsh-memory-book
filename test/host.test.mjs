@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { apply } from "../index.js";
 
-async function makeHost(t) {
+async function makeHost(t, setup) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-host-test-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const storeFile = path.join(dir, "memories.json");
@@ -20,6 +20,7 @@ async function makeHost(t) {
     tools: { register(definition) { tools.set(definition.name, definition); } },
     webServer: { register(definition) { routeHandler = definition.handler; } },
   };
+  if (typeof setup === "function") Object.assign(ctx, await setup(dir));
   apply(ctx, { storeFile, trashRetentionDays: 30 });
   async function route(body) {
     const text = JSON.stringify(body);
@@ -101,4 +102,71 @@ test("host tools and memory route support reversible forget, explained recall, b
   response = await host.route({ action: "snapshot", label: "host-test" });
   assert.ok(response.body.snapshot.path);
   await fs.stat(response.body.snapshot.path);
+});
+
+
+test("unified search combines memory, session, workspace, Timeline, and episode sources with availability metadata", async (t) => {
+  const sessionId = "session-unified";
+  const host = await makeHost(t, async (dir) => {
+    const workspace = path.join(dir, "workspace");
+    await fs.mkdir(workspace, { recursive: true });
+    await fs.writeFile(path.join(workspace, "notes.md"), "Unified memory notes: 薄荷茶 and 时间线\n", "utf8");
+    const events = [{
+      type: "plugin:timeline/tree",
+      seq: 1,
+      time: Date.now(),
+      data: { tree: { id: "tree-1", title: "Unified plan", description: "Plan for 薄荷茶", createdAt: 1, tasks: [{ id: "task-1", title: "Search 薄荷茶", description: "Review unified search", note: "", details: "", status: "in_progress", updatedAt: Date.now() }] } },
+    }];
+    return {
+      sessionQuery: {
+        async filterSessions(filters) {
+          return filters?.[0]?.values?.[0] === sessionId ? [{ header: { id: sessionId, cwd: workspace, createdAt: 1 } }] : [];
+        },
+        async readSession(id) {
+          if (id !== sessionId) throw new Error("missing session");
+          return { session: { id }, events };
+        },
+        async searchSessions() {
+          return { items: [{ header: { id: sessionId, origin: null }, bestMatch: { seq: 2, time: Date.now(), snippet: "Session snippet 薄荷茶" } }] };
+        },
+        async readTitleSnapshots(ids) {
+          return ids.map((id) => ({ sessionId: id, status: "fulfilled", value: { title: { title: "Unified session" } } }));
+        },
+      },
+    };
+  });
+  await host.core.remember({ text: "记忆来源：薄荷茶", status: "active" });
+  await host.core.remember({ text: "候选不应出现在统一召回：薄荷茶", status: "candidate" });
+  await host.core.recordEpisode({ petId: "main", userText: "宠物说薄荷茶", replyText: "薄荷茶回复", ts: Date.now() });
+
+  const response = await host.route({ action: "unified", query: "薄荷茶", sessionId, limit: 30 });
+  assert.equal(response.status, 200);
+  const body = response.body;
+  assert.equal(body.ok, true);
+  assert.deepEqual(Object.keys(body.counts).sort(), ["episode", "memory", "session", "timeline", "workspace"]);
+  assert.ok(body.items.some((item) => item.source === "memory"));
+  assert.ok(body.items.some((item) => item.source === "session"));
+  assert.ok(body.items.some((item) => item.source === "workspace" && item.meta.path === "notes.md" && item.meta.line === 1));
+  assert.ok(body.items.some((item) => item.source === "timeline" && item.meta.taskId === "task-1"));
+  assert.ok(body.items.some((item) => item.source === "episode"));
+  assert.equal(body.items.some((item) => item.title.includes("候选不应")), false);
+  assert.equal(body.sources.workspace.available, true);
+  assert.equal(body.sources.workspace.root, path.join(host.dir, "workspace"));
+  assert.equal(body.sources.timeline.available, true);
+  assert.equal(body.sources.session.available, true);
+  assert.equal(body.errors.length, 0);
+
+  const tool = host.tools.get("memory_unified_search");
+  assert.ok(tool);
+  const text = await tool.execute({ query: "薄荷茶", limit: 12 }, { agent: { session: { id: sessionId } } });
+  assert.match(text, /memory_unified_search:/);
+  assert.match(text, /\[workspace\]/);
+  assert.match(text, /notes\.md:1/);
+  assert.match(text, /\[timeline\]/);
+  assert.match(text, /\[episode\]/);
+
+  const onlyMemory = await host.route({ action: "unified", query: "薄荷茶", sessionId, sources: ["memory"] });
+  assert.equal(onlyMemory.status, 200);
+  assert.ok(onlyMemory.body.counts.memory >= 1);
+  assert.equal(onlyMemory.body.items.every((item) => item.source === "memory"), true);
 });

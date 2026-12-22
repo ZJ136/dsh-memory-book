@@ -10,12 +10,35 @@ window.__ModuleLoader__.load({
     const DICT = {
       zh: {
         "dock.label": "回忆",
-        "dock.tooltip": "回忆册：长期记忆与原文检索",
+        "dock.tooltip": "回忆册：长期记忆、原文与全源检索",
         "panel.title": "回忆册",
-        "panel.subtitle": "长期记忆与原文检索",
+        "panel.subtitle": "长期记忆、原文与全源只读检索",
         "tabs.label": "回忆册视图",
         "tabs.memory": "长期记忆",
         "tabs.raw": "原文检索",
+        "tabs.unified": "全源检索",
+        "unified.placeholder": "搜索记忆、原文、工作区文件、时间线与宠物片段…",
+        "unified.label": "全源只读搜索",
+        "unified.hint": "只读联合检索：长期记忆、会话原文、当前工作区文本文件、当前会话时间线任务、宠物片段。不会修改任何来源。",
+        "unified.emptyQuery": "先输入一个词或短语。",
+        "unified.searching": "正在联合检索…",
+        "unified.failed": "全源检索失败，请稍后再试。",
+        "unified.found": "找到 {count} 条跨源结果",
+        "unified.empty": "各来源都没有匹配项。",
+        "unified.counts": "记忆 {memory} · 会话 {session} · 工作区 {workspace} · 时间线 {timeline} · 宠物 {episode}",
+        "unified.source.memory": "长期记忆",
+        "unified.source.session": "会话原文",
+        "unified.source.workspace": "工作区文件",
+        "unified.source.timeline": "时间线",
+        "unified.source.episode": "宠物片段",
+        "unified.openSession": "打开来源会话",
+        "unified.sourceErrors": "部分来源不可用：{errors}",
+        "unified.line": "第 {line} 行",
+        "unified.pet": "宠物：{pet}",
+        "unified.workspaceInfo": "工作区：{root} · 扫描 {scanned} 个文本文件",
+        "unified.workspaceTruncated": "只扫描了前 {count} 个文本文件，结果可能不完整。",
+        "unified.workspaceUnavailable": "当前会话没有可读的工作区目录。",
+        "unified.timelineUnavailable": "当前会话没有可读的时间线数据。",
         "action.close": "关闭回忆册",
         "search.label": "搜索所有会话",
         "search.placeholder": "搜索以前聊过的词或句子…",
@@ -148,12 +171,35 @@ window.__ModuleLoader__.load({
       },
       en: {
         "dock.label": "Recall",
-        "dock.tooltip": "Memory Book: long-term memory and raw recall",
+        "dock.tooltip": "Memory Book: long-term memory, raw recall, and unified sources",
         "panel.title": "Memory Book",
-        "panel.subtitle": "Long-term memory and raw recall",
+        "panel.subtitle": "Long-term memory, raw recall, and unified sources",
         "tabs.label": "Memory Book views",
         "tabs.memory": "Long-term memory",
         "tabs.raw": "Raw recall",
+        "tabs.unified": "Unified sources",
+        "unified.placeholder": "Search memories, session text, workspace files, Timeline, and pet excerpts…",
+        "unified.label": "Unified read-only search",
+        "unified.hint": "Read-only combined search: long-term memories, raw session text, current workspace files, current-session Timeline tasks, and pet excerpts. Nothing is changed.",
+        "unified.emptyQuery": "Enter a word or phrase first.",
+        "unified.searching": "Searching all sources…",
+        "unified.failed": "Unified search failed. Try again.",
+        "unified.found": "{count} results across sources",
+        "unified.empty": "No source matched.",
+        "unified.counts": "Memory {memory} · sessions {session} · workspace {workspace} · Timeline {timeline} · pet {episode}",
+        "unified.source.memory": "Long-term memory",
+        "unified.source.session": "Session text",
+        "unified.source.workspace": "Workspace file",
+        "unified.source.timeline": "Timeline",
+        "unified.source.episode": "Pet excerpt",
+        "unified.openSession": "Open source session",
+        "unified.sourceErrors": "Some sources are unavailable: {errors}",
+        "unified.line": "line {line}",
+        "unified.pet": "pet: {pet}",
+        "unified.workspaceInfo": "Workspace: {root} · scanned {scanned} text files",
+        "unified.workspaceTruncated": "Only the first {count} text files were scanned; results may be incomplete.",
+        "unified.workspaceUnavailable": "This session has no readable workspace directory.",
+        "unified.timelineUnavailable": "This session has no readable Timeline data.",
         "action.close": "Close Memory Book",
         "search.label": "Search all sessions",
         "search.placeholder": "Search for a word or phrase from earlier chats…",
@@ -360,6 +406,12 @@ window.__ModuleLoader__.load({
       ".dsh-memory-section-head .dsh-memory-actions { margin-top: 0; }",
       ".dsh-memory-trash { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 8px; }",
       ".dsh-memory-trash summary { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; cursor: pointer; }",
+      ".dsh-memory-unified-item { box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: transparent; }",
+      ".dsh-memory-unified-item .dsh-memory-result-head { align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 6px 8px; }",
+      ".dsh-memory-unified-item .dsh-memory-result-title { flex: 1 1 160px; }",
+      ".dsh-memory-unified-item .dsh-memory-result-when { margin-left: auto; }",
+      ".dsh-memory-source-counts { display: flex; flex-wrap: wrap; gap: 6px; }",
+      ".dsh-memory-source-chip { font-weight: 600; }",
       "@media (max-width: 460px) { .dsh-memory-overlay { padding: 0; } .dsh-memory-dialog { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; padding: 12px; gap: 10px; } }",
     ].join("\n");
 
@@ -464,6 +516,12 @@ window.__ModuleLoader__.load({
       const [trashRetentionDays, setTrashRetentionDays] = useState(30);
       const [confirmBulkAction, setConfirmBulkAction] = useState(null);
       const [confirmTrashClear, setConfirmTrashClear] = useState(false);
+      const [unifiedQuery, setUnifiedQuery] = useState("");
+      const [unifiedResults, setUnifiedResults] = useState(null);
+      const [unifiedSearching, setUnifiedSearching] = useState(false);
+      const [unifiedError, setUnifiedError] = useState(null);
+      const [unifiedSearchedQuery, setUnifiedSearchedQuery] = useState("");
+      const [unifiedMeta, setUnifiedMeta] = useState(null);
       const triggerRef = useRef(null);
       const dialogRef = useRef(null);
       const overlayRef = useRef(null);
@@ -480,6 +538,7 @@ window.__ModuleLoader__.load({
         if (memoryAbortRef.current) memoryAbortRef.current.abort();
         memoryAbortRef.current = null;
         setSearching(false);
+        setUnifiedSearching(false);
         setMemoryLoading(false);
         setMemoryBusy(false);
         setFormOpen(false);
@@ -575,7 +634,7 @@ window.__ModuleLoader__.load({
       };
 
       const callMemoryApi = async (action, fields, signal) => {
-        return postJson("memory", Object.assign({ action }, fields || {}), signal);
+        return postJson("memory", Object.assign({ action, sessionId: typeof sessionId === "string" ? sessionId : "" }, fields || {}), signal);
       };
 
       const loadMemories = async (value) => {
@@ -653,6 +712,47 @@ window.__ModuleLoader__.load({
           if (abortRef.current === controller) {
             abortRef.current = null;
             setSearching(false);
+          }
+        }
+      };
+
+      const runUnifiedSearch = async (value) => {
+        const term = String(value === undefined ? unifiedQuery : value).trim();
+        if (term === "") {
+          setUnifiedError(t("unified.emptyQuery"));
+          setUnifiedResults(null);
+          setUnifiedMeta(null);
+          setUnifiedSearchedQuery("");
+          return;
+        }
+        if (abortRef.current) abortRef.current.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
+        setUnifiedSearching(true);
+        setUnifiedError(null);
+        setUnifiedResults(null);
+        setUnifiedSearchedQuery(term);
+        setUnifiedMeta(null);
+        try {
+          const payload = await callMemoryApi("unified", { query: term, limit: 30 }, controller.signal);
+          if (controller.signal.aborted) return;
+          setUnifiedResults(Array.isArray(payload.items) ? payload.items : []);
+          setUnifiedMeta({
+            counts: payload.counts || {},
+            sources: payload.sources || {},
+            errors: Array.isArray(payload.errors) ? payload.errors : [],
+            workspace: payload.workspace || null,
+            timelineTrees: payload.timelineTrees || 0,
+            tookMs: payload.tookMs || 0,
+          });
+        } catch (unifiedSearchError) {
+          if (controller.signal.aborted) return;
+          setUnifiedError(t("unified.failed"));
+          setUnifiedResults([]);
+        } finally {
+          if (abortRef.current === controller) {
+            abortRef.current = null;
+            setUnifiedSearching(false);
           }
         }
       };
@@ -1012,6 +1112,75 @@ window.__ModuleLoader__.load({
         );
       }
 
+      let unifiedBody = null;
+      if (unifiedSearching) {
+        unifiedBody = h("p", { className: "dsh-memory-status", role: "status", "aria-live": "polite" }, t("unified.searching"));
+      } else if (unifiedError) {
+        unifiedBody = h("p", { className: "dsh-memory-status is-error", role: "status", "aria-live": "polite" }, unifiedError);
+      } else if (unifiedResults !== null) {
+        if (unifiedResults.length === 0) {
+          unifiedBody = h("p", { className: "dsh-memory-status", role: "status", "aria-live": "polite" }, t("unified.empty"));
+        } else {
+          const meta = unifiedMeta || {};
+          const counts = meta.counts || {};
+          const sourceInfo = meta.sources || {};
+          const sourceOrder = ["memory", "session", "workspace", "timeline", "episode"];
+          const notes = [];
+          if (sourceInfo.workspace && sourceInfo.workspace.available && sourceInfo.workspace.root) {
+            notes.push(t("unified.workspaceInfo", { root: sourceInfo.workspace.root, scanned: (meta.workspace && meta.workspace.scanned) || 0 }));
+          }
+          if (meta.workspace && meta.workspace.truncated) notes.push(t("unified.workspaceTruncated", { count: meta.workspace.scanned || 0 }));
+          if (meta.errors && meta.errors.length > 0) {
+            notes.push(t("unified.sourceErrors", { errors: meta.errors.map((entry) => t("unified.source." + entry.source) + ": " + entry.error).join("; ") }));
+          }
+          unifiedBody = h("div", { className: "dsh-memory-stack" },
+            h("p", { className: "dsh-memory-section-title", role: "status", "aria-live": "polite" }, t("unified.found", { count: unifiedResults.length })),
+            h("div", { className: "dsh-memory-source-counts" },
+              sourceOrder.map((source) => h("span", { key: source, className: "dsh-memory-chip dsh-memory-source-chip" },
+                t("unified.source." + source) + " " + (counts[source] || 0))),
+            ),
+            notes.map((line, index) => h("p", { key: "unified-note-" + index, className: "dsh-memory-scope-note" }, line)),
+            h("ul", { className: "dsh-memory-results" },
+              unifiedResults.map((item, index) => {
+                const itemMeta = item.meta || {};
+                const sourceLabel = t("unified.source." + item.source);
+                const metaBits = [];
+                if (item.source === "memory") {
+                  if (itemMeta.kind) metaBits.push(kindText(itemMeta.kind));
+                  if (itemMeta.scope) metaBits.push(scopeText(itemMeta.scope));
+                  if (itemMeta.pinned) metaBits.push(t("memory.pinnedTag"));
+                  if (Array.isArray(itemMeta.reasons) && itemMeta.reasons.length > 0) metaBits.push(itemMeta.reasons.join(" · "));
+                } else if (item.source === "workspace") {
+                  if (itemMeta.line) metaBits.push(t("unified.line", { line: itemMeta.line }));
+                } else if (item.source === "timeline") {
+                  if (itemMeta.treeTitle) metaBits.push(itemMeta.treeTitle);
+                  if (itemMeta.taskId) metaBits.push(itemMeta.taskId);
+                  if (itemMeta.status) metaBits.push(itemMeta.status);
+                } else if (item.source === "episode") {
+                  if (itemMeta.petId) metaBits.push(t("unified.pet", { pet: itemMeta.petId }));
+                } else if (item.source === "session") {
+                  if (itemMeta.date) metaBits.push(itemMeta.date);
+                  if (itemMeta.seq !== null && itemMeta.seq !== undefined) metaBits.push("#" + itemMeta.seq);
+                }
+                const openId = item.sessionId || itemMeta.sessionId || "";
+                return h("li", { key: item.id || (item.source + ":" + index), className: "dsh-memory-unified-item" },
+                  h("div", { className: "dsh-memory-result-head" },
+                    h("span", { className: "dsh-memory-chip dsh-memory-source-chip" }, sourceLabel),
+                    h("span", { className: "dsh-memory-result-title" }, item.title || t("result.fallbackTitle")),
+                    item.time ? h("span", { className: "dsh-memory-result-when" }, formatWhen(item.time)) : null,
+                  ),
+                  item.snippet ? h("p", { className: "dsh-memory-snippet" }, highlightText(item.snippet, unifiedSearchedQuery)) : null,
+                  metaBits.length > 0 ? h("p", { className: "dsh-memory-source" }, metaBits.join(" · ")) : null,
+                  openId !== "" ? h("div", { className: "dsh-memory-actions" },
+                    h("button", { type: "button", className: "dsh-memory-small-btn", onClick: () => openSession(openId) }, t("unified.openSession")),
+                  ) : null,
+                );
+              }),
+            ),
+          );
+        }
+      }
+
       const renderMemoryCard = (entry) => {
         const candidate = entry.status === "candidate";
         const source = sourceText(entry);
@@ -1172,6 +1341,32 @@ window.__ModuleLoader__.load({
         }, tab === "memory" ? (memoryLoading ? t("search.searching") : t("search.button")) : (searching ? t("search.searching") : t("search.button"))),
       );
 
+      const unifiedForm = h("form", {
+        className: "dsh-memory-search",
+        onSubmit: (event) => {
+          event.preventDefault();
+          void runUnifiedSearch();
+        },
+      },
+        h("input", {
+          ref: inputRef,
+          className: "dsh-memory-input",
+          type: "text",
+          value: unifiedQuery,
+          onChange: (event) => { setUnifiedQuery(event.target.value); if (unifiedError) setUnifiedError(null); },
+          placeholder: t("unified.placeholder"),
+          "aria-label": t("unified.label"),
+          autoComplete: "off",
+          spellCheck: false,
+          maxLength: 200,
+        }),
+        h("button", {
+          type: "submit",
+          className: "dsh-memory-search-btn",
+          disabled: unifiedSearching || unifiedQuery.trim() === "",
+        }, unifiedSearching ? t("unified.searching") : t("search.button")),
+      );
+
       const memoryForm = formOpen ? h("div", { className: "dsh-memory-memform" },
         h("p", { className: "dsh-memory-form-title" }, t(editingId ? "memory.form.titleEdit" : "memory.form.titleNew")),
         h("textarea", {
@@ -1323,11 +1518,12 @@ window.__ModuleLoader__.load({
             h("div", { className: "dsh-memory-tabs", role: "tablist", "aria-label": t("tabs.label") },
               h("button", { type: "button", role: "tab", "aria-selected": tab === "memory" ? "true" : "false", className: "dsh-memory-tab" + (tab === "memory" ? " is-active" : ""), onClick: () => setTab("memory") }, t("tabs.memory")),
               h("button", { type: "button", role: "tab", "aria-selected": tab === "raw" ? "true" : "false", className: "dsh-memory-tab" + (tab === "raw" ? " is-active" : ""), onClick: () => setTab("raw") }, t("tabs.raw")),
+              h("button", { type: "button", role: "tab", "aria-selected": tab === "unified" ? "true" : "false", className: "dsh-memory-tab" + (tab === "unified" ? " is-active" : ""), onClick: () => setTab("unified") }, t("tabs.unified")),
             ),
-            searchForm,
-            h("p", { className: "dsh-memory-hint" }, t(tab === "memory" ? "memory.hint" : "search.hint")),
-            tab === "memory" ? memoryPanel : rawBody,
-            h("span", { className: "dsh-memory-sr-only", role: "status", "aria-live": "polite" }, tab === "raw" ? (searching ? t("search.searching") : results !== null ? t("search.found", { count: visibleResults.length }) : "") : ""),
+            tab === "unified" ? unifiedForm : searchForm,
+            h("p", { className: "dsh-memory-hint" }, t(tab === "memory" ? "memory.hint" : tab === "raw" ? "search.hint" : "unified.hint")),
+            tab === "memory" ? memoryPanel : tab === "raw" ? rawBody : unifiedBody,
+            h("span", { className: "dsh-memory-sr-only", role: "status", "aria-live": "polite" }, tab === "raw" ? (searching ? t("search.searching") : results !== null ? t("search.found", { count: visibleResults.length }) : "") : tab === "unified" ? (unifiedSearching ? t("unified.searching") : unifiedResults !== null ? t("unified.found", { count: unifiedResults.length }) : "") : ""),
           ),
         ),
         document.body,

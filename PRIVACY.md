@@ -14,6 +14,10 @@ By default the store is `$DSH_HOME/memory-book/memories.json` (on Windows, typic
 
 Treat this file as private user data. It is not encrypted at rest. Snapshots and exported JSON contain the same kinds of data. Protect the DSH home directory, backups, and export files accordingly. The plugin keeps at most 20 snapshots in the store directory.
 
+## Read-only source search
+
+The Unified sources tab and the `memory_unified_search` tool can query other local DSH data on demand: raw session text, text files in the current session's workspace, the current session's Timeline task trees, and pet excerpts already in the Memory Book store. These queries do not copy, index, or write that source data into the Memory Book store. Results are returned to the local dialog or the requesting agent like any other tool result. Workspace search skips hidden entries, symlinks, dependency/build directories, binaries, and files over 256 KiB, and is bounded to 1600 text files at depth 6. Timeline search reads task trees, not reports or private internals.
+
 ## Network and telemetry
 
 The Memory Book plugin makes no network requests and has no telemetry. It uses DSH's local session-query service to search raw conversations and writes only the local store. Other DSH features (for example, a model provider receiving recalled evidence) have their own data flows; that is outside this plugin.

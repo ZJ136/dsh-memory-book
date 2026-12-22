@@ -126,6 +126,10 @@ function toPublicEntry(entry) {
   return structuredClone(entry);
 }
 
+export function tokenizeMemoryQuery(query) {
+  return tokensOf(query);
+}
+
 function tokensOf(query) {
   const normalized = normalizeKey(query);
   if (normalized === "") return [];

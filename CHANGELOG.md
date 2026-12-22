@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Add read-only unified source search across long-term memory, raw sessions, the current workspace text files, the current session Timeline task trees, and pet excerpts.
+- Add bounded workspace search (hidden/dependency/build files skipped; 256 KiB file cap; 1600-file scan cap) and Timeline tree/import/remove replay.
+- Add the Unified sources tab with per-source counts, source badges, workspace path and line metadata, Timeline status, availability notes, partial errors, and open-session actions.
+- Add `memory_unified_search` agent tool and `unified` Memory route action with optional source subset and independent source errors.
+- Add workspace/Timeline adapter tests, a Host integration test, and a third UI tab; 21 tests pass.
+
 ## 0.4.0
 
 - Make forgetting reversible: entries and pet excerpts move to a trash with a 30-day default retention (`trashRetentionDays`), restore, duplicate merging, expiry reporting, selective/all purge, and a UI trash panel with two-step empty.

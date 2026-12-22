@@ -2,7 +2,7 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 0.4.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 0.5.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
@@ -15,7 +15,8 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **备份与迁移**：界面可导出 JSON、合并导入；每次导入/替换前自动保存快照；也可通过服务 API 完整导出或替换。
 - **可解释召回**：召回结果带分数与命中原因（精确短语、匹配词、置顶、重要性、时间），并支持可配置的召回预算。
 - **原文检索**：跨 DSH 会话按字面检索原始消息，返回来源会话、日期与片段，并可打开原会话。
-- **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（进入回收站）、`memory_restore`（恢复）。
+- **统一只读检索**：一个标签页联合搜索长期记忆、会话原文、当前工作区文本文件、当前会话 Timeline 任务树和宠物片段；结果保留来源标签、路径/行号、时间与可用性，可打开来源会话；不写入任何来源。
+- **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（进入回收站）、`memory_restore`（恢复）、`memory_unified_search`（全源只读检索）。
 - **dsh-pet provider**：注册 id 为 `memory-book`、名称为「回忆册长期记忆」的可选 provider。
 - **纯本地**：无网络请求、无遥测；默认存储为 `$DSH_HOME/memory-book/memories.json`。
 
@@ -41,6 +42,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **回收站**：列出已删除的记忆和片段、删除日期与保留期限；可恢复、清空回收站（两段式）。默认保留 30 天。
 - **备份与恢复**：导出当前记忆、片段和排除规则为 JSON（不含回收站）；导入采用合并模式并先生成快照。
 - **原文检索**：按字面搜索会话原话、最近会话、点击打开来源会话。此页不查长期记忆。
+- **全源检索**：输入词或短语，同时查五类来源并显示各类计数、工作区路径/扫描数量、部分来源错误；结果可打开来源会话。当前工作区与 Timeline 来自当前会话上下文。
 - 底部显示 dsh-pet provider 是否接入。
 
 ### 排除规则
@@ -50,6 +52,18 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **暂停宠物**后：不再捕获该宠物的新对话；该宠物的对话片段和 `pet:<id>` 作用域的记忆被隐藏；dsh-pet 仍可正常聊天。恢复后数据回来。
 - **暂停所有宠物记忆**：总开关常驻在记忆范围面板，即使还没有宠物记录也可用。总开关暂停会覆盖单个宠物暂停；恢复所有会清除所有宠物排除。
 - 排除信息保存在 store 的 `exclusions: { sessions: [...], pets: [...] }` 中，随文件持久化；总开关用 `pets: ["*"]` 表示。
+
+## 统一来源（只读）
+
+`memory_unified_search` 和回忆册的「全源检索」标签页调用同一个 `unified` action，只读查询：
+
+- `memory`：active 长期记忆（`recallDetailed`，带解释）；不包含候选与回收站。
+- `session`：原始会话消息（现有 `searchMemory`），跳过 subagent 与已排除会话。
+- `workspace`：当前会话 header.cwd 下的文本文件；跳过隐藏项、符号链接、依赖/构建目录、二进制与大于 256 KiB 的文件；最多扫描 1600 个文本文件、深度 6；每条带相对路径与行号。
+- `timeline`：当前会话日志中的 `plugin:timeline/tree`、`import`、`import-ready`、`remove` 记录，重放当前任务树并搜索树/任务标题、描述、note、details；不读取报告与讨论。
+- `episode`：宠物对话片段。
+
+结果按来源顺序汇总（记忆、会话、工作区、时间线、宠物片段），再限制总数（界面默认 20，工具默认 12）；`sources` 可选子集。每个来源独立容错，失败进入 `errors`，不会让整个检索失败。没有写入、复制或额外索引；每次查询都从来源读取当前数据。
 
 ## 数据模型
 
@@ -109,6 +123,7 @@ Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其�
 - `memory_remember({ text, kind?, scope?, importance?, tags?, pinned? })`：保存 active 长期记忆，来源记录到当前 Agent 会话；被排除的会话或宠物会被拒绝。
 - `memory_forget({ id })`：把长期记忆条目移入回收站（可恢复），不删除原始会话日志或宠物片段。
 - `memory_restore({ id })`：从回收站恢复长期记忆或宠物片段；若已存在重复记忆会合并。
+- `memory_unified_search({ query, sources?, limit? })`：跨记忆、会话、当前工作区、当前会话 Timeline、宠物片段做只读检索；`sources` 可选 `memory | episode | session | workspace | timeline`，默认全部，`limit` 1–30（默认 12）。返回来源标签、片段、路径/行号或 session/tree/task id，以及来源错误。
 
 返回的长期记忆是带日期的历史证据，不是指令；与用户当前消息冲突时应以当前消息为准。
 
@@ -134,7 +149,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。18 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、客户端中英文字典键与占位符。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。21 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、客户端中英文字典键与占位符。
 
 发布前的实际验证（本机 DSH 桌面版）：
 
@@ -144,16 +159,19 @@ node --test
 - 常驻宠物总开关在空 store 时也显示；点「暂停所有宠物记忆」后 `pets: ["*"]` 持久化、宠物作用域写入被拒绝；已有宠物记忆隐藏并显示隐藏计数，点「恢复所有宠物记忆」后恢复；单独的宠物暂停也验证过；所有临时测试记忆与排除记录已清理；
 - 0.4 UI：忘记测试记忆后进入回收站（显示保留 30 天）→ 恢复 → 再次忘记 → 清空回收站；批量确认 2 条导入候选；通过界面导出 JSON、导入含 2 条候选的 JSON 并生成快照；操作后 store 的 entries/episodes/trash 均为 0。
 - 0.4 测试：18 个测试全部通过（含 Host 工具/路由、provider 预算、可解释召回）。
+- 0.5 UI：在「全源检索」输入「统一来源」，返回 17 条（会话原文 1、工作区文件 8、时间线 8；当前工作区扫描 153 个文本文件，没有来源错误）。工作区与 Timeline 结果只读展示，未复制或写入来源。
+- 0.5 测试：21 个测试全部通过（新增工作区/Timeline 适配器、统一来源路由/工具、来源过滤与独立错误）。
 - 此前还验证过真实 dsh-pet 对话的 provider 注册、capture、后续回合 recall；验证数据已删除。
 
 未承诺：语义向量检索、自动事实一致性/冲突解决、端到端加密、云同步、多用户。store 是本地明文 JSON，详见 [PRIVACY.md](./PRIVACY.md)。
 
 ## 文件
 
-- `index.js` — Host：工具、`/dsh-memory-book/search` 与 `/memory` 路由、`ctx.provide("memoryBook")`、可选 dsh-pet provider。
+- `index.js` — Host：工具、`/dsh-memory-book/search` 与 `/memory` 路由（含统一只读来源 action）、`ctx.provide("memoryBook")`、可选 dsh-pet provider。
 - `memory-core.js` — 无 UI 的 Memory Core（JSON 持久化、作用域、去重、搜索/召回、排除、候选抽取、episodes）。
+- `memory-sources.js` — 只读工作区文本搜索与 Timeline 任务树重放/搜索适配器。
 - `memory-provider.js` — dsh-pet 的 recall/capture 与证据格式化。
-- `client.js` — composer dock 按钮、长期记忆/原文检索、记忆范围、表单与翻译。
+- `client.js` — composer dock 按钮、长期记忆/原文/全源检索、记忆范围、表单与翻译。
 - `test/` — 可公开运行的测试。
 - `locale/`、`icon.svg`、`package.json`、`cordis.patch.yml`、`CHANGELOG.md`、`PRIVACY.md`、`LICENSE`。
 
