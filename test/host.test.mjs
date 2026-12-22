@@ -576,6 +576,21 @@ test("petProfiles and markPetAffect expose read-only dsh-pet persona and manual 
   assert.equal(response.body.affectRecord.targetType, "persona");
   assert.equal(response.body.affectRecord.targetId, "pet:main");
 
+  response = await host.route({ action: "affectHistory", limit: 50 });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.affectHistory.slice(-2).map((event) => event.action), ["created", "created"]);
+  assert.equal(response.body.affectHistory[response.body.affectHistory.length - 1].source, "manual");
+  const historyCount = response.body.affectHistory.length;
+
+  response = await host.route({ action: "petAffectPreview", petId: "main", query: "薄荷茶" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.preview.enabled, true);
+  assert.equal(response.body.preview.paused, false);
+  assert.equal(response.body.preview.hasContent, true);
+  assert.ok(response.body.preview.text.includes("情感标记"));
+  assert.ok(response.body.preview.text.includes("warm"));
+  assert.equal((await host.route({ action: "affectHistory", limit: 50 })).body.affectHistory.length, historyCount, "preview is read-only");
+
   response = await host.route({ action: "markPetAffect", petId: "bad id", targetId: memory.entry.id, salience: 3 });
   assert.equal(response.status, 400);
   assert.equal(response.body.code, "INVALID_PET");
@@ -585,4 +600,7 @@ test("petProfiles and markPetAffect expose read-only dsh-pet persona and manual 
   assert.equal(response.status, 400);
   assert.equal(response.body.code, "EXCLUDED");
   assert.equal((await host.core.listAffect({ owner: "pet:main" })).length, 2, "paused writes do not change existing markers");
+  response = await host.route({ action: "petAffectPreview", petId: "main", query: "薄荷茶" });
+  assert.equal(response.body.preview.paused, true);
+  assert.equal(response.body.preview.text.includes("情感标记"), false);
 });

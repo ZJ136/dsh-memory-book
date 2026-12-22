@@ -71,6 +71,41 @@ test("affect provenance records source and revision across updates and legacy re
   assert.equal(persisted[0].revision, 3, "provenance survives a disk reload");
 });
 
+
+test("affect history records create/update/forget/clear/cascade and survives reload", async (t) => {
+  const core = await makeCore(t);
+  const memory = await core.remember({ text: "用户喜欢薄荷茶", kind: "preference" });
+  const first = await core.markAffect({ owner: "persona:maid", targetId: memory.entry.id, salience: 3, source: "agent" });
+  await core.markAffect({ owner: "persona:maid", targetId: memory.entry.id, salience: 4, source: "manual" });
+  await core.forgetAffect(first.record.id, { source: "manual" });
+  let history = await core.getAffectHistory({ limit: 50 });
+  assert.deepEqual(history.slice(-3).map((event) => event.action), ["created", "updated", "forgotten"]);
+  assert.equal(history[history.length - 3].source, "agent");
+  assert.equal(history[history.length - 2].source, "manual");
+  assert.equal(history[history.length - 2].revision, 2);
+  assert.equal(history[history.length - 1].affectId, first.record.id);
+
+  await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p1", source: "host" });
+  await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p2", source: "host" });
+  await core.clearAffect({ owner: "persona:maid", source: "manual" });
+  history = await core.getAffectHistory({ limit: 50 });
+  const cleared = history[history.length - 1];
+  assert.equal(cleared.action, "cleared");
+  assert.equal(cleared.source, "manual");
+  assert.equal(cleared.removed, 2);
+
+  await core.markAffect({ owner: "persona:maid", targetId: memory.entry.id, salience: 3, source: "agent" });
+  await core.forget(memory.entry.id);
+  history = await core.getAffectHistory({ limit: 50 });
+  assert.equal(history[history.length - 1].action, "cascade");
+  assert.ok(history[history.length - 1].removed >= 1);
+
+  const reloaded = createMemoryCore({ filePath: core.filePath, log: null });
+  const persisted = await reloaded.getAffectHistory({ limit: 50 });
+  assert.deepEqual(persisted.map((event) => event.action), history.map((event) => event.action));
+});
+
+
 test("per-owner affect quota allows updates, counts only active markers, and frees capacity on removal", async (t) => {
   const core = await makeCore(t, { maxAffectPerOwner: 2 });
   await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "old", expiresAt: Date.now() - 1 });

@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { createMemoryCore, MemoryCoreError, normalizeMemoryText } from "./memory-core.js";
-import { createPetMemoryProvider, normalizeRecallBudget } from "./memory-provider.js";
+import { createPetMemoryProvider, normalizeRecallBudget, previewPetRecall } from "./memory-provider.js";
 import { replayTimelineTrees, searchTimelineTrees, searchWorkspaceFiles } from "./memory-sources.js";
 import { createMemoryHub } from "./memory-hub.js";
 import { createMemoryAffectService, ownerForAgentPreset, ownerForPet } from "./memory-affect.js";
@@ -541,13 +541,20 @@ async function buildWorkbench(core) {
 
 async function handleMemoryAction(core, integration, payload, ctx, hub) {
   const action = payload && typeof payload.action === "string" ? payload.action : "";
-  if (integration && integration.healthCache && !["list", "health", "conflicts", "unified", "export", "workbench", "provenance", "listAffect", "petProfiles"].includes(action)) integration.healthCache.value = null;
+  if (integration && integration.healthCache && !["list", "health", "conflicts", "unified", "export", "workbench", "provenance", "listAffect", "affectHistory", "petProfiles", "petAffectPreview"].includes(action)) integration.healthCache.value = null;
   if (action === "health") return { ok: true, health: await getHealthSnapshot(core, integration) };
   if (action === "workbench") return await buildWorkbench(core);
   if (action === "provenance") return await core.getProvenance(payload && payload.id);
   if (action === "petProfiles") {
     const profiles = await readDshPetProfiles(integration && integration.dshPetDataDir ? { dataDir: integration.dshPetDataDir } : {});
     return { ok: true, ...profiles, petAffect: integration && integration.petAffect ? integration.petAffect : { enabled: false, affectLimit: 0, maxAffectChars: 280 } };
+  }
+  if (action === "petAffectPreview") {
+    const petId = payload && typeof payload.petId === "string" ? payload.petId.trim() : "";
+    if (!petId || ownerForPet(petId) === null) throw new MemoryCoreError("valid petId is required", "INVALID_PET");
+    const query = payload && typeof payload.query === "string" ? payload.query.slice(0, 500) : "";
+    const preview = await previewPetRecall(core, petId, query, { recallBudget: integration && integration.recallBudget ? integration.recallBudget : undefined });
+    return { ok: true, preview };
   }
   if (action === "markPetAffect") {
     const petId = payload && typeof payload.petId === "string" ? payload.petId.trim() : "";
@@ -564,6 +571,10 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
     }
     const result = await core.markAffect(input);
     return { ok: true, affectRecord: result.record, created: result.created === true, affectSummary: await core.getAffectSummary() };
+  }
+  if (action === "affectHistory") {
+    const limit = payload && Number.isFinite(payload.limit) ? payload.limit : 30;
+    return { ok: true, affectHistory: await core.getAffectHistory({ limit }) };
   }
   if (action === "listAffect") {
     const options = {};
@@ -583,12 +594,13 @@ async function handleMemoryAction(core, integration, payload, ctx, hub) {
     return { ok: true, affectRecord: result.record, created: result.created === true, affectSummary: await core.getAffectSummary() };
   }
   if (action === "forgetAffect") {
-    const removed = await core.forgetAffect(payload && payload.id);
+    const removed = await core.forgetAffect(payload && payload.id, { source: payload && typeof payload.source === "string" ? payload.source : "host" });
     if (!removed) throw new MemoryCoreError("affect record not found: " + (payload && payload.id), "NOT_FOUND");
     return { ok: true, forgotAffect: removed, affectSummary: await core.getAffectSummary() };
   }
   if (action === "clearAffect") {
     const result = await core.clearAffect({
+      source: payload && typeof payload.source === "string" ? payload.source : "host",
       ...(payload && payload.all === true ? { all: true } : {}),
       ...(payload && payload.expiredOnly === true ? { expiredOnly: true } : {}),
       ...(payload && typeof payload.owner === "string" ? { owner: payload.owner } : {}),
@@ -860,6 +872,7 @@ export function apply(ctx, config) {
   integration.hub = hub;
   if (config && typeof config.dshPetDataDir === "string" && config.dshPetDataDir.trim() !== "") integration.dshPetDataDir = config.dshPetDataDir.trim();
   const recallBudget = normalizeRecallBudget(config && config.recallBudget && typeof config.recallBudget === "object" ? config.recallBudget : undefined);
+  integration.recallBudget = recallBudget;
   integration.petAffect = { enabled: recallBudget.affectLimit > 0, affectLimit: recallBudget.affectLimit, maxAffectChars: recallBudget.maxAffectChars };
 
   ctx.provide("memoryBook", core);
@@ -1177,7 +1190,7 @@ export function apply(ctx, config) {
       const scope = await resolveAffectToolScope(ctx, exec, exec && exec.signal);
       const id = args && typeof args.id === "string" ? args.id.trim() : "";
       if (id === "") throw new Error("memory_affect_forget: id must be a non-empty string");
-      const removed = await affectService.forgetOwn(scope.owner, id, scope.sessionId ? { sessionId: scope.sessionId } : {});
+      const removed = await affectService.forgetOwn(scope.owner, id, { source: "agent", ...(scope.sessionId ? { sessionId: scope.sessionId } : {}) });
       if (!removed) return "memory_affect_forget: no removable affect marker " + JSON.stringify(id) + " in this owner/session scope.";
       return "Removed affect marker " + removed.id + " for " + scope.owner + ". The underlying memory was not changed.";
     },

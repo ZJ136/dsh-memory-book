@@ -198,6 +198,33 @@ window.__ModuleLoader__.load({
         "affect.source.manual": "手动",
         "affect.source.unknown": "未知",
         "affect.sourceBadge": "来源：{source} · 修订 {revision}",
+        "affect.source.cascade": "级联清理",
+        "affect.source.import": "导入",
+        "affect.edit": "编辑标记",
+        "affect.preview.title": "预览宠物将看到的内容",
+        "affect.preview.hint": "只读预览：使用当前选中的宠物与查询，不写入记忆或 affect。",
+        "affect.preview.placeholder": "输入一个查询，例如：薄荷茶",
+        "affect.preview.queryLabel": "预览查询",
+        "affect.preview.button": "生成预览",
+        "affect.preview.loading": "正在生成预览…",
+        "affect.preview.failed": "生成预览失败。",
+        "affect.preview.enabled": "宠物 affect 注入已开启；预览包含事实块与独立情感块。",
+        "affect.preview.disabled": "宠物 affect 注入未开启；预览只包含事实内容。",
+        "affect.preview.paused": "宠物已暂停；不会注入 affect。",
+        "affect.preview.empty": "没有可预览的内容。",
+        "affect.history.title": "最近变更（{count}）",
+        "affect.history.hint": "只记录操作类型、来源与目标，不记录备注正文；最多保留 500 条。",
+        "affect.history.created": "新增标记",
+        "affect.history.updated": "更新标记",
+        "affect.history.forgotten": "移除标记",
+        "affect.history.cleared": "清空标记",
+        "affect.history.cascade": "级联清理",
+        "affect.history.imported": "导入",
+        "affect.history.removed": "移除 {count} 条",
+        "affect.history.count": "涉及 {count} 条",
+        "affect.history.source": "来源：{source}",
+        "affect.history.mode.replace": "替换",
+        "affect.history.mode.merge": "合并",
         "affect.petProfiles.title": "dsh-pet 人格设定（只读，{count}）",
         "affect.petProfiles.personaMarks": "对自身人格设定的情感标记：{count} 条",
         "affect.petStatus.enabled": "宠物 affect 注入：已开启（最多 {limit} 条 / {chars} 字）",
@@ -205,6 +232,7 @@ window.__ModuleLoader__.load({
         "affect.petProfiles.hint": "从 dsh-pet 用户配置按需读取；不复制人格正文到回忆册。实例级人设优先于所属条目。",
         "affect.petProfiles.source.instance": "实例级人设",
         "affect.petProfiles.source.entry": "条目级人设",
+        "affect.petProfiles.source.default": "默认人格",
         "affect.petProfiles.source.none": "未设置人设",
         "affect.petProfiles.noPersona": "这只宠物还没有设置人格正文。",
         "affect.pet.open": "为宠物添加情感标记（手动）",
@@ -474,6 +502,33 @@ window.__ModuleLoader__.load({
         "affect.source.manual": "Manual",
         "affect.source.unknown": "Unknown",
         "affect.sourceBadge": "Source: {source} · revision {revision}",
+        "affect.source.cascade": "Cascade",
+        "affect.source.import": "Import",
+        "affect.edit": "Edit marker",
+        "affect.preview.title": "Preview what the pet will see",
+        "affect.preview.hint": "Read-only preview using the currently selected pet and query; it does not write memories or affect.",
+        "affect.preview.placeholder": "Enter a query, e.g. mint tea",
+        "affect.preview.queryLabel": "Preview query",
+        "affect.preview.button": "Build preview",
+        "affect.preview.loading": "Building preview…",
+        "affect.preview.failed": "Failed to build preview.",
+        "affect.preview.enabled": "Pet affect injection is on; the preview includes the factual block and a separate feelings block.",
+        "affect.preview.disabled": "Pet affect injection is off; the preview includes factual content only.",
+        "affect.preview.paused": "The pet is paused; affect is not injected.",
+        "affect.preview.empty": "Nothing to preview.",
+        "affect.history.title": "Recent changes ({count})",
+        "affect.history.hint": "Records only action, source, and target (never note text); keeps the latest 500 events.",
+        "affect.history.created": "Created marker",
+        "affect.history.updated": "Updated marker",
+        "affect.history.forgotten": "Removed marker",
+        "affect.history.cleared": "Cleared markers",
+        "affect.history.cascade": "Cascade cleanup",
+        "affect.history.imported": "Import",
+        "affect.history.removed": "removed {count}",
+        "affect.history.count": "count {count}",
+        "affect.history.source": "source: {source}",
+        "affect.history.mode.replace": "replace",
+        "affect.history.mode.merge": "merge",
         "affect.petProfiles.title": "dsh-pet persona settings (read-only, {count})",
         "affect.petProfiles.personaMarks": "Affect markers for this pet's own persona: {count}",
         "affect.petStatus.enabled": "Pet affect injection: on (up to {limit} marker(s) / {chars} chars)",
@@ -481,6 +536,7 @@ window.__ModuleLoader__.load({
         "affect.petProfiles.hint": "Read on demand from dsh-pet user config; persona text is not copied into Memory Book. Instance persona overrides the entry persona.",
         "affect.petProfiles.source.instance": "Instance persona",
         "affect.petProfiles.source.entry": "Entry persona",
+        "affect.petProfiles.source.default": "Built-in default persona",
         "affect.petProfiles.source.none": "No persona set",
         "affect.petProfiles.noPersona": "This pet has no persona text set yet.",
         "affect.pet.open": "Add pet affect marker (manual)",
@@ -746,6 +802,11 @@ window.__ModuleLoader__.load({
       const [confirmClearAffect, setConfirmClearAffect] = useState(false);
       const [petProfiles, setPetProfiles] = useState([]);
       const [petAffectStatus, setPetAffectStatus] = useState(null);
+      const [affectHistory, setAffectHistory] = useState([]);
+      const [petPreviewQuery, setPetPreviewQuery] = useState("");
+      const [petPreview, setPetPreview] = useState(null);
+      const [petPreviewBusy, setPetPreviewBusy] = useState(false);
+      const [petPreviewError, setPetPreviewError] = useState(null);
       const [petAffectOpen, setPetAffectOpen] = useState(false);
       const [petAffectPetId, setPetAffectPetId] = useState("");
       const [petAffectTargetType, setPetAffectTargetType] = useState("memory");
@@ -1462,6 +1523,12 @@ window.__ModuleLoader__.load({
         } catch (profileLoadError) {
           setPetProfiles([]);
           setPetAffectStatus(null);
+        }
+        try {
+          const historyPayload = await callMemoryApi("affectHistory", { limit: 30 });
+          setAffectHistory(Array.isArray(historyPayload.affectHistory) ? historyPayload.affectHistory : []);
+        } catch (historyLoadError) {
+          setAffectHistory([]);
         } finally {
           setAffectLoading(false);
         }
@@ -1472,7 +1539,7 @@ window.__ModuleLoader__.load({
         setAffectBusy(true);
         setAffectError(null);
         try {
-          const payload = await callMemoryApi("forgetAffect", { id });
+          const payload = await callMemoryApi("forgetAffect", { id, source: "manual" });
           setAffectRecords((current) => current.filter((record) => record.id !== id));
           if (payload.affectSummary) setAffectSummary(payload.affectSummary);
           setConfirmClearAffect(false);
@@ -1489,7 +1556,7 @@ window.__ModuleLoader__.load({
         setAffectBusy(true);
         setAffectError(null);
         try {
-          const payload = await callMemoryApi("clearAffect", { expiredOnly: true });
+          const payload = await callMemoryApi("clearAffect", { expiredOnly: true, source: "manual" });
           await loadAffect();
           setAffectNotice(t("affect.pruned", { count: payload.removed || 0 }));
         } catch (affectPruneError) {
@@ -1525,11 +1592,50 @@ window.__ModuleLoader__.load({
           await loadAffect();
           setPetAffectOpen(false);
           setPetAffectNote("");
+          setPetPreview(null);
           setAffectNotice(t("affect.pet.saved"));
         } catch (petAffectError) {
           setAffectError(t("affect.pet.saveFailed"));
         } finally {
           setAffectBusy(false);
+        }
+      };
+
+      const editPetAffectRecord = (record) => {
+        if (!record || typeof record.owner !== "string" || !record.owner.startsWith("pet:")) return;
+        const petId = record.owner.slice(4);
+        const profiles = Array.isArray(petProfiles) ? petProfiles : [];
+        if (!profiles.some((profile) => profile.id === petId)) return;
+        setPetAffectPetId(petId);
+        setPetAffectTargetType(record.targetType === "persona" ? "persona" : "memory");
+        setPetAffectMemoryId(record.targetType === "memory" ? (record.targetId || "") : "");
+        setPetAffectSalience(Number.isFinite(record.salience) ? record.salience : 3);
+        setPetAffectTags(Array.isArray(record.tags) ? record.tags.join(", ") : "");
+        setPetAffectNote(typeof record.note === "string" ? record.note : "");
+        setPetAffectOpen(true);
+        setAffectError(null);
+        setAffectNotice(null);
+        setPetPreview(null);
+      };
+
+      const loadPetPreview = async () => {
+        if (petPreviewBusy) return;
+        const profiles = Array.isArray(petProfiles) ? petProfiles : [];
+        const petId = profiles.some((profile) => profile.id === petAffectPetId) ? petAffectPetId : ((profiles[0] && profiles[0].id) || "");
+        if (!petId) {
+          setPetPreviewError(t("affect.preview.failed"));
+          return;
+        }
+        setPetPreviewBusy(true);
+        setPetPreviewError(null);
+        try {
+          const payload = await callMemoryApi("petAffectPreview", { petId, query: petPreviewQuery });
+          setPetPreview(payload.preview || null);
+        } catch (previewError) {
+          setPetPreviewError(t("affect.preview.failed"));
+          setPetPreview(null);
+        } finally {
+          setPetPreviewBusy(false);
         }
       };
 
@@ -1539,7 +1645,7 @@ window.__ModuleLoader__.load({
         setAffectBusy(true);
         setAffectError(null);
         try {
-          const payload = await callMemoryApi("clearAffect", { all: true });
+          const payload = await callMemoryApi("clearAffect", { all: true, source: "manual" });
           setAffectRecords([]);
           if (payload.affectSummary) setAffectSummary(payload.affectSummary);
           setConfirmClearAffect(false);
@@ -2131,7 +2237,7 @@ window.__ModuleLoader__.load({
           h("select", {
             className: "dsh-memory-select",
             value: selectedPetId,
-            onChange: (event) => setPetAffectPetId(event.target.value),
+            onChange: (event) => { setPetAffectPetId(event.target.value); setPetPreview(null); },
             "aria-label": t("affect.pet.petLabel"),
           }, petProfileList.map((profile) => h("option", { key: profile.id, value: profile.id }, profile.name + " · " + profile.owner))),
         ),
@@ -2191,6 +2297,50 @@ window.__ModuleLoader__.load({
         ),
       ) : null;
 
+      const petPreviewPanel = petProfileList.length > 0 ? h("details", { className: "dsh-memory-trash" },
+        h("summary", null, t("affect.preview.title")),
+        h("p", { className: "dsh-memory-scope-note" }, t("affect.preview.hint")),
+        h("div", { className: "dsh-memory-form-row" },
+          h("input", {
+            className: "dsh-memory-form-input",
+            type: "text",
+            value: petPreviewQuery,
+            onChange: (event) => setPetPreviewQuery(event.target.value),
+            placeholder: t("affect.preview.placeholder"),
+            "aria-label": t("affect.preview.queryLabel"),
+            autoComplete: "off",
+            spellCheck: false,
+            maxLength: 500,
+          }),
+          h("button", { type: "button", className: "dsh-memory-small-btn", disabled: petPreviewBusy || !selectedPetId, onClick: () => void loadPetPreview() }, petPreviewBusy ? t("affect.preview.loading") : t("affect.preview.button")),
+        ),
+        petPreviewError ? h("p", { className: "dsh-memory-status is-error", role: "status" }, petPreviewError) : null,
+        petPreview ? h("div", null,
+          h("p", { className: "dsh-memory-scope-note" }, petPreview.paused ? t("affect.preview.paused") : petPreview.enabled ? t("affect.preview.enabled") : t("affect.preview.disabled")),
+          h("pre", { className: "dsh-memory-card-text", style: { whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: "280px", overflow: "auto" } }, petPreview.hasContent ? petPreview.text : t("affect.preview.empty")),
+        ) : null,
+      ) : null;
+      const affectHistoryPanel = affectHistory.length > 0 ? h("details", { className: "dsh-memory-trash" },
+        h("summary", null, t("affect.history.title", { count: affectHistory.length })),
+        h("p", { className: "dsh-memory-scope-note" }, t("affect.history.hint")),
+        h("ul", { className: "dsh-memory-results" }, affectHistory.slice().reverse().map((event) => {
+          const sourceKey = event.source;
+          const sourceText = ["agent", "host", "manual", "unknown", "cascade", "import"].includes(sourceKey) ? t("affect.source." + sourceKey) : sourceKey;
+          const pieces = [t("affect.history." + event.action)];
+          if (event.owner) pieces.push(event.owner);
+          if (event.targetType) pieces.push(t("affect.targetType." + event.targetType) + (event.targetId ? " " + shortenText(event.targetId, 24) : ""));
+          if (Number.isInteger(event.revision)) pieces.push("v" + event.revision);
+          if (Number.isFinite(event.removed)) pieces.push(t("affect.history.removed", { count: event.removed }));
+          if (Number.isFinite(event.count)) pieces.push(t("affect.history.count", { count: event.count }));
+          if (event.mode) pieces.push(t("affect.history.mode." + event.mode));
+          pieces.push(t("affect.history.source", { source: sourceText }));
+          return h("li", { key: event.id, className: "dsh-memory-card" },
+            h("p", { className: "dsh-memory-scope-note" }, formatWhen(event.at)),
+            h("p", { className: "dsh-memory-card-text" }, pieces.join(" · ")),
+          );
+        })),
+      ) : null;
+
       let affectPanel = null;
       if (affectRecords.length > 0 || affectSummary !== null || affectLoading || affectError) {
         const activeAffectCount = affectSummary && Number.isFinite(affectSummary.active) ? affectSummary.active : affectRecords.length;
@@ -2218,14 +2368,16 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => setPetAffectOpen((open) => !open) }, t(petAffectOpen ? "affect.pet.close" : "affect.pet.open")),
           ) : null,
           petAffectForm,
+          petPreviewPanel,
           visibleAffectRecords.length === 0 ? h("p", { className: "dsh-memory-status", role: "status" }, t(affectRecords.length === 0 ? "affect.empty" : "affect.emptyFiltered")) : h("ul", { className: "dsh-memory-results" }, visibleAffectRecords.map((record) => {
             const sourceKey = record.updatedBy || record.createdBy;
-            const sourceText = sourceKey ? (["agent", "host", "manual", "unknown"].includes(sourceKey) ? t("affect.source." + sourceKey) : sourceKey) : "";
+            const sourceText = sourceKey ? (["agent", "host", "manual", "unknown", "cascade", "import"].includes(sourceKey) ? t("affect.source." + sourceKey) : sourceKey) : "";
             const targetMemory = record.targetType === "memory" ? allMemories.find((entry) => entry.id === record.targetId) : null;
             const targetTypeText = t("affect.targetType." + record.targetType);
             const targetText = record.targetType === "memory"
               ? t("affect.target.memory", { text: targetMemory ? shortenText(targetMemory.text, 160) : (record.targetId || "") })
               : (record.targetId ? t("affect.target", { type: targetTypeText, id: record.targetId }) : targetTypeText);
+            const canEditPetAffect = typeof record.owner === "string" && record.owner.startsWith("pet:") && !record.sessionId && petProfileList.some((profile) => profile.owner === record.owner) && (record.targetType === "persona" || (record.targetType === "memory" && allMemories.some((entry) => entry.id === record.targetId)));
             return h("li", { key: record.id, className: "dsh-memory-card" },
               h("div", { className: "dsh-memory-card-head" },
                 h("span", { className: "dsh-memory-chip" }, (() => { const profile = petProfileList.find((item) => item.owner === record.owner); return profile ? profile.name + " · " + record.owner : record.owner; })()),
@@ -2238,6 +2390,7 @@ window.__ModuleLoader__.load({
               record.note ? h("p", { className: "dsh-memory-card-text" }, record.note) : null,
               Number.isFinite(record.expiresAt) ? h("p", { className: "dsh-memory-scope-note" }, t("affect.expires", { when: formatWhen(record.expiresAt) })) : null,
               h("div", { className: "dsh-memory-actions" },
+                canEditPetAffect ? h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => editPetAffectRecord(record) }, t("affect.edit")) : null,
                 h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => void forgetAffectRecord(record.id) }, t("affect.remove")),
               ),
             );
@@ -2247,6 +2400,7 @@ window.__ModuleLoader__.load({
             affectRecords.length > 0 ? h("button", { type: "button", className: "dsh-memory-small-btn", disabled: affectBusy || memoryBusy, onClick: () => void clearAffectPartition() },
               confirmClearAffect ? t("affect.confirmClear") : t("affect.clear")) : null,
           ) : null,
+          affectHistoryPanel,
         );
       }
 

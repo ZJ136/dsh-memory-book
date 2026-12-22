@@ -191,3 +191,26 @@ export function createPetMemoryProvider(options) {
 
   return { id, name, timeoutMs, recall, capture };
 }
+
+export async function previewPetRecall(core, petId, query, options = {}) {
+  if (!core) throw new TypeError("previewPetRecall requires a Memory Core");
+  const recallBudget = normalizeRecallBudget(options.recallBudget);
+  const provider = createPetMemoryProvider({ core, recallBudget });
+  const normalizedPetId = typeof petId === "string" ? petId.trim() : "";
+  const prepared = { system: "", history: [], userText: typeof query === "string" ? query.slice(0, 500) : "" };
+  const result = normalizedPetId === "" ? undefined : await provider.recall({ petId: normalizedPetId, userText: prepared.userText, prepared }, new AbortController().signal);
+  const suffix = "\n\n" + prepared.userText;
+  const text = result && result.userText.endsWith(suffix) ? result.userText.slice(0, -suffix.length) : (result ? result.userText : "");
+  const exclusions = await core.getExclusions();
+  return {
+    petId: normalizedPetId,
+    owner: normalizedPetId === "" ? null : ownerForPet(normalizedPetId),
+    query: prepared.userText,
+    enabled: recallBudget.affectLimit > 0,
+    paused: normalizedPetId !== "" && (exclusions.pets.includes("*") || exclusions.pets.includes(normalizedPetId)),
+    affectLimit: recallBudget.affectLimit,
+    maxAffectChars: recallBudget.maxAffectChars,
+    hasContent: result !== undefined,
+    text,
+  };
+}

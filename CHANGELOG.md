@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.4.0
+
+- Add append-only affect history (affectHistory, last 500 events) with created/updated/forgotten/cleared/cascade/imported actions. History records action, source, target, revision and removed counts, never note text. It persists, survives reload, is exported/imported, and is exposed by core getAffectHistory and Host affectHistory.
+- Add read-only pet injection preview: provider previewPetRecall plus Host petAffectPreview and an Affect-tab preview panel showing the exact factual/affect blocks for the selected pet and query without writing data. It reports enabled/paused state and uses the normalized recall budget.
+- Add Edit for editable pet-owned memory/persona affect records: opens the manual form prefilled with pet, target type, target, salience, tags and note, then upserts through the existing manual bridge.
+- Add dsh-pet built-in default persona fallback: dsh-pet-profile.js discovers the installed package under DSH_HOME profiles, reads assets/config.jsonc and falls back to its whisperPrompt/pets when user config omits persona or pets. Instance > entry > built-in default > none; explicit empty user persona overrides default. Profile cards show the default source label.
+- Add tests for history actions/sources/cascade/reload, Host affectHistory/preview read-only/paused preview, package default discovery/fallback and empty override; 54 tests pass.
+
 ## 3.3.0
 
 - Add affect provenance metadata: records now carry createdBy, updatedBy, and revision. Host markAffect defaults source=host, manual pet form writes source=manual, and memory_affect_mark writes source=agent; an update without a source preserves the previous source. Legacy records remain readable and get provenance when updated; persisted records are sanitized without dropping provenance (reload regression tested).

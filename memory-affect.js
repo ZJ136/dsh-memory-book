@@ -62,7 +62,7 @@ export function createMemoryAffectService(core) {
     const record = records.find((item) => item.id === id);
     if (!record) return null;
     if (typeof options.sessionId === "string" && options.sessionId !== "" && record.sessionId && record.sessionId !== options.sessionId) return null;
-    return core.forgetAffect(id);
+    return core.forgetAffect(id, options.source ? { source: options.source } : undefined);
   }
 
   async function clearOwn(owner, options = {}) {
@@ -72,6 +72,7 @@ export function createMemoryAffectService(core) {
     if (typeof options.targetId === "string") filters.targetId = options.targetId;
     if (typeof options.targetType === "string") filters.targetType = options.targetType;
     if (options.expiredOnly === true) filters.expiredOnly = true;
+    if (typeof options.source === "string") filters.source = options.source;
     return core.clearAffect(filters);
   }
 
