@@ -8,9 +8,11 @@
  */
 import os from "node:os";
 import path from "node:path";
+import { promises as fs } from "node:fs";
 import { createMemoryCore, MemoryCoreError, normalizeMemoryText } from "./memory-core.js";
 import { createPetMemoryProvider } from "./memory-provider.js";
 import { replayTimelineTrees, searchTimelineTrees, searchWorkspaceFiles } from "./memory-sources.js";
+import { createMemoryHub } from "./memory-hub.js";
 
 export const name = "memory-book";
 export const inject = ["tools", "sessionQuery", "webServer"];
@@ -161,14 +163,16 @@ function unifiedSourceFilter(value) {
 }
 
 async function resolveUnifiedContext(ctx, sessionId, signal) {
-  const context = { cwd: null, timeline: false, session: false };
+  const context = { cwd: null, timeline: false, session: false, agentPreset: null };
   if (!sessionId || !ctx || !ctx.sessionQuery) return context;
   context.session = true;
   if (typeof ctx.sessionQuery.filterSessions === "function") {
     try {
       const records = await ctx.sessionQuery.filterSessions([{ kind: "id", values: [sessionId] }], signal);
-      const cwd = records && records[0] && records[0].header ? records[0].header.cwd : null;
+      const header = records && records[0] && records[0].header ? records[0].header : null;
+      const cwd = header ? header.cwd : null;
       if (typeof cwd === "string" && cwd.trim() !== "") context.cwd = cwd;
+      if (header && typeof header.agentPreset === "string" && header.agentPreset !== "") context.agentPreset = header.agentPreset;
     } catch { /* workspace context is best-effort */ }
   }
   context.timeline = typeof ctx.sessionQuery.readSession === "function";
@@ -333,6 +337,54 @@ function formatEntryForTool(entry, index, detail) {
   return lines;
 }
 
+async function buildHealth(core, integration) {
+  const stats = await core.stats();
+  const storeFile = core.filePath;
+  const store = { path: storeFile, exists: false, bytes: 0, modifiedAt: null };
+  try {
+    const stat = await fs.stat(storeFile);
+    store.exists = true;
+    store.bytes = stat.size;
+    store.modifiedAt = stat.mtimeMs;
+  } catch { /* a new store may not exist until the first write */ }
+  const snapshotDirectory = path.join(path.dirname(storeFile), path.basename(storeFile, path.extname(storeFile)) + "-snapshots");
+  const snapshots = { directory: snapshotDirectory, count: 0, latestAt: null };
+  try {
+    const names = (await fs.readdir(snapshotDirectory)).filter((name) => name.endsWith(".json")).sort();
+    snapshots.count = names.length;
+    if (names.length > 0) {
+      const stat = await fs.stat(path.join(snapshotDirectory, names[names.length - 1]));
+      snapshots.latestAt = stat.mtimeMs || null;
+    }
+  } catch { /* no snapshots yet */ }
+  const providerList = integration.hub && typeof integration.hub.listProviders === "function" ? integration.hub.listProviders() : [];
+  const providers = providerList.map((provider) => ({ id: provider.id, label: provider.label, kind: provider.kind, readOnly: provider.readOnly !== false }));
+  return {
+    generatedAt: Date.now(),
+    stats: {
+      active: stats.active || 0,
+      candidate: stats.candidate || 0,
+      archived: stats.archived || 0,
+      pinned: stats.pinned || 0,
+      episodes: stats.episodes || 0,
+      trash: stats.trash || 0,
+      trashExpired: stats.trashExpired || 0,
+      hiddenByExclusion: stats.hiddenByExclusion || 0,
+      hiddenEpisodes: stats.hiddenEpisodes || 0,
+      feedbackHelpful: stats.feedbackHelpful || 0,
+      feedbackNotHelpful: stats.feedbackNotHelpful || 0,
+    },
+    store,
+    snapshots,
+    providers: {
+      builtin: providers.filter((provider) => provider.kind === "builtin").length,
+      external: providers.filter((provider) => provider.kind === "external").length,
+      list: providers,
+    },
+    lifecycle: { trashRetentionDays: core.trashRetentionDays, staleAfterDays: core.staleAfterDays },
+  };
+}
+
 function memorySnapshot(core, integration, query) {
   return Promise.all([
     core.list({ query: typeof query === "string" ? query : "", limit: 200 }),
@@ -340,7 +392,7 @@ function memorySnapshot(core, integration, query) {
     core.listEpisodes({ limit: 8 }),
     core.getExclusions(),
     core.listTrash({ limit: 200 }),
-  ]).then(([entries, stats, episodes, exclusions, trash]) => ({
+  ]).then(async ([entries, stats, episodes, exclusions, trash]) => ({
     ok: true,
     entries,
     stats,
@@ -349,6 +401,7 @@ function memorySnapshot(core, integration, query) {
     trash,
     trashRetentionDays: core.trashRetentionDays,
     staleAfterDays: core.staleAfterDays,
+    health: await buildHealth(core, integration),
     integration: {
       petProviderId: integration.petProviderId,
       petProviderRegistered: integration.petProviderRegistered === true,
@@ -357,9 +410,13 @@ function memorySnapshot(core, integration, query) {
   }));
 }
 
-async function handleMemoryAction(core, integration, payload, ctx) {
+async function handleMemoryAction(core, integration, payload, ctx, hub) {
   const action = payload && typeof payload.action === "string" ? payload.action : "";
-  if (action === "unified") return runUnifiedSearch(ctx, core, payload);
+  if (action === "unified") {
+    const sessionId = payload && typeof payload.sessionId === "string" ? payload.sessionId.trim().slice(0, 200) : "";
+    const context = await resolveUnifiedContext(ctx, sessionId);
+    return hub ? hub.search(payload, { agentPreset: context.agentPreset || "", sessionId }) : runUnifiedSearch(ctx, core, payload);
+  }
   if (action === "list") {
     const query = typeof payload.query === "string" ? payload.query.slice(0, 200) : "";
     return memorySnapshot(core, integration, query);
@@ -464,10 +521,15 @@ async function handleMemoryAction(core, integration, payload, ctx) {
     });
     return { ...(await memorySnapshot(core, integration, "")), lifecycleResult: result };
   }
+  if (action === "feedback") {
+    if (typeof payload.id !== "string" || payload.id.trim() === "") throw new MemoryCoreError("memory id is required", "INVALID_ID");
+    const entry = await core.recordFeedback(payload.id.trim(), payload.value);
+    return { ...(await memorySnapshot(core, integration, "")), feedbackResult: { id: entry.id, value: payload.value, feedback: entry.feedback } };
+  }
   throw new MemoryCoreError("unknown memory action: " + action, "UNKNOWN_ACTION");
 }
 
-function makeRoute(ctx, core, integration) {
+function makeRoute(ctx, core, integration, hub) {
   return async (req, res) => {
     try {
       if (req.method !== "POST") { sendJson(res, 405, { ok: false, error: "POST required" }); return; }
@@ -485,7 +547,7 @@ function makeRoute(ctx, core, integration) {
         sendJson(res, 200, { ok: true, items: result.items, hasMore: result.hasMore });
         return;
       }
-      const snapshot = await handleMemoryAction(core, integration, payload, ctx);
+      const snapshot = await handleMemoryAction(core, integration, payload, ctx, hub);
       sendJson(res, 200, snapshot);
     } catch (error) {
       if (res.writableEnded) return;
@@ -531,10 +593,16 @@ export function apply(ctx, config) {
   const storeFile = configuredFile || process.env.DSH_MEMORY_BOOK_FILE || defaultStorePath();
   const log = ctx.logger || null;
   const core = createMemoryCore({ filePath: storeFile, log, ...(config && config.trashRetentionDays !== undefined ? { trashRetentionDays: config.trashRetentionDays } : {}), ...(config && config.staleAfterDays !== undefined ? { staleAfterDays: config.staleAfterDays } : {}) });
+  const hub = createMemoryHub({
+    baseSearch: (payload) => runUnifiedSearch(ctx, core, payload),
+    ...(config && config.agentPolicies && typeof config.agentPolicies === "object" ? { agentPolicies: config.agentPolicies } : {}),
+  });
   const integration = { petProviderId: "memory-book", petProviderRegistered: false, error: null };
+  integration.hub = hub;
   const recallBudget = config && config.recallBudget && typeof config.recallBudget === "object" ? config.recallBudget : undefined;
 
   ctx.provide("memoryBook", core);
+  ctx.provide("memoryHub", hub);
   attachPetProvider(ctx, core, integration, log, recallBudget);
 
   ctx.effect(() => ctx.tools.register({
@@ -717,6 +785,29 @@ export function apply(ctx, config) {
   }), "memory-book: memory_restore tool");
 
   ctx.effect(() => ctx.tools.register({
+    name: "memory_feedback",
+    description: "Record whether a long-term memory was helpful or not helpful when recalled. Counts give a small, bounded ranking boost or penalty in future recall and appear in the health panel. Use only after the user indicates the memory helped or was wrong; never use it to silently rewrite memory text.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        id: { type: "string", description: "The memory id shown by memory_recall or Memory Book." },
+        value: { type: "string", enum: ["helpful", "not_helpful"], description: "Whether the memory was helpful or not helpful." },
+      },
+      required: ["id", "value"],
+    },
+    output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+    host: "independent",
+    isConcurrencySafe: () => true,
+    async execute(args) {
+      const id = args && typeof args.id === "string" ? args.id.trim() : "";
+      if (id === "") throw new Error("memory_feedback: id must be a non-empty string");
+      const entry = await core.recordFeedback(id, args && args.value);
+      return "Recorded " + (args.value === "helpful" ? "helpful" : "not helpful") + " feedback for memory " + id + " (helpful " + entry.feedback.helpful + ", not helpful " + entry.feedback.notHelpful + ").";
+    },
+  }), "memory-book: memory_feedback tool");
+
+  ctx.effect(() => ctx.tools.register({
     name: "memory_find_conflicts",
     description: "Read-only scan of active long-term memories for likely conflicts or overlap: opposite polarity, changed numeric values, near-duplicate wording, or shared terms in the same scope/kind. Returns proposal ids, entry ids, similarity, and a suggested text for review. Use only to surface candidates for the user; never confirm or merge automatically.",
     parameters: {
@@ -815,12 +906,14 @@ export function apply(ctx, config) {
       const query = normalizeQuery(args && args.query);
       if (query === "") throw new Error("memory_unified_search: query must be a non-empty string");
       const sessionId = exec && exec.agent && exec.agent.session ? exec.agent.session.id : "";
-      const result = await runUnifiedSearch(ctx, core, {
+      const context = await resolveUnifiedContext(ctx, sessionId);
+      const payload = {
         query,
         ...(args && Array.isArray(args.sources) ? { sources: args.sources } : {}),
         ...(args && Number.isInteger(args.limit) ? { limit: args.limit } : { limit: 12 }),
         sessionId,
-      });
+      };
+      const result = hub ? await hub.search(payload, { agentPreset: context.agentPreset || "", sessionId }) : await runUnifiedSearch(ctx, core, payload);
       const lines = ["memory_unified_search: " + result.items.length + " read-only results for " + JSON.stringify(query)
         + " (memory " + result.counts.memory + ", session " + result.counts.session + ", workspace " + result.counts.workspace
         + ", timeline " + result.counts.timeline + ", episode " + result.counts.episode + ")."];
@@ -843,7 +936,7 @@ export function apply(ctx, config) {
   }), "memory-book: memory_unified_search tool");
 
   ctx.effect(
-    () => ctx.webServer.register({ kind: "prefix", path: ROUTE, handler: makeRoute(ctx, core, integration) }),
+    () => ctx.webServer.register({ kind: "prefix", path: ROUTE, handler: makeRoute(ctx, core, integration, hub) }),
     "memory-book: search and memory routes",
   );
 }

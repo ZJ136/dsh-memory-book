@@ -160,6 +160,15 @@ window.__ModuleLoader__.load({
         "memory.conflicts.type.near_duplicate": "近似重复",
         "memory.conflicts.type.overlap": "主题重叠",
         "memory.conflicts.confirmNote": "确认该候选后，原记忆会移入回收站（可恢复）。",
+        "memory.health.title": "健康概览",
+        "memory.health.store": "存储：{path} · {size}",
+        "memory.health.counts": "生效 {active} · 候选 {candidate} · 归档 {archived} · 片段 {episodes} · 回收站 {trash}（过期 {expired}）",
+        "memory.health.snapshots": "快照：{count} 份",
+        "memory.health.providers": "召回来源：{builtin} 个内置 + {external} 个外部（{names}）",
+        "memory.health.feedback": "召回反馈：有帮助 {helpful} · 没帮助 {notHelpful}",
+        "memory.feedback.helpful": "有帮助",
+        "memory.feedback.notHelpful": "没帮助",
+        "memory.feedback.saved": "已记录召回反馈。",
         "memory.scope.title": "记忆范围",
         "memory.scope.current": "当前会话：{title}",
         "memory.scope.currentUnknown": "当前会话",
@@ -340,6 +349,15 @@ window.__ModuleLoader__.load({
         "memory.conflicts.type.near_duplicate": "Near duplicate",
         "memory.conflicts.type.overlap": "Overlapping topic",
         "memory.conflicts.confirmNote": "Confirming this candidate moves the originals to the trash (restorable).",
+        "memory.health.title": "Health overview",
+        "memory.health.store": "Store: {path} · {size}",
+        "memory.health.counts": "Active {active} · candidates {candidate} · archived {archived} · excerpts {episodes} · trash {trash} (expired {expired})",
+        "memory.health.snapshots": "Snapshots: {count}",
+        "memory.health.providers": "Recall sources: {builtin} built-in + {external} external ({names})",
+        "memory.health.feedback": "Recall feedback: helpful {helpful} · not helpful {notHelpful}",
+        "memory.feedback.helpful": "Helpful",
+        "memory.feedback.notHelpful": "Not helpful",
+        "memory.feedback.saved": "Recall feedback recorded.",
         "memory.scope.title": "Memory scope",
         "memory.scope.current": "Current conversation: {title}",
         "memory.scope.currentUnknown": "Current conversation",
@@ -538,6 +556,7 @@ window.__ModuleLoader__.load({
       const [memoryStats, setMemoryStats] = useState(null);
       const [memoryEpisodes, setMemoryEpisodes] = useState([]);
       const [memoryIntegration, setMemoryIntegration] = useState(null);
+      const [memoryHealth, setMemoryHealth] = useState(null);
       const [exclusions, setExclusions] = useState({ sessions: [], pets: [] });
       const [memoryLoading, setMemoryLoading] = useState(false);
       const [memoryError, setMemoryError] = useState(null);
@@ -670,6 +689,7 @@ window.__ModuleLoader__.load({
         if (payload.stats) setMemoryStats(payload.stats);
         if (Array.isArray(payload.episodes)) setMemoryEpisodes(payload.episodes);
         if (payload.integration) setMemoryIntegration(payload.integration);
+        if (payload.health) setMemoryHealth(payload.health);
         if (payload.exclusions) setExclusions(payload.exclusions);
         if (Array.isArray(payload.trash)) setMemoryTrash(payload.trash);
         if (Number.isFinite(payload.trashRetentionDays)) setTrashRetentionDays(payload.trashRetentionDays);
@@ -1081,6 +1101,22 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const submitFeedback = async (id, value) => {
+        if (memoryBusy) return;
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("feedback", { id, value });
+          applyMemorySnapshot(payload);
+          setMemoryNotice(t("memory.feedback.saved"));
+        } catch (feedbackError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
       const titleOf = (row) => (row && (row.displayTitle || row.title)) || t("result.fallbackTitle");
       const sourceText = (entry) => {
         const source = Array.isArray(entry.sources) ? entry.sources[0] : null;
@@ -1276,6 +1312,10 @@ window.__ModuleLoader__.load({
           cardActions.push(h("button", { key: "pin", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => updateMemory(entry.id, { pinned: !(entry.pinned === true) }, "memory.saved") }, entry.pinned ? t("memory.unpin") : t("memory.pin")));
           cardActions.push(h("button", { key: "edit", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => beginEditMemory(entry) }, t("memory.edit")));
           cardActions.push(h("button", { key: "forget", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => forgetMemory(entry.id) }, forgetLabel));
+          const helpfulCount = entry.feedback && entry.feedback.helpful ? entry.feedback.helpful : 0;
+          const notHelpfulCount = entry.feedback && entry.feedback.notHelpful ? entry.feedback.notHelpful : 0;
+          cardActions.push(h("button", { key: "helpful", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => void submitFeedback(entry.id, "helpful") }, t("memory.feedback.helpful") + (helpfulCount > 0 ? " " + helpfulCount : "")));
+          cardActions.push(h("button", { key: "not-helpful", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => void submitFeedback(entry.id, "not_helpful") }, t("memory.feedback.notHelpful") + (notHelpfulCount > 0 ? " " + notHelpfulCount : "")));
           if (sourceSession !== "") cardActions.push(h("button", { key: "source", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => openSession(sourceSession) }, t("memory.sourceOpen")));
         }
         return h("li", { key: entry.id, className: "dsh-memory-card" + (candidate ? " is-candidate" : "") },
@@ -1545,6 +1585,25 @@ window.__ModuleLoader__.load({
         );
       }
 
+      let healthPanel = null;
+      if (memoryHealth) {
+        const hs = memoryHealth.stats || {};
+        const store = memoryHealth.store || {};
+        const snapshots = memoryHealth.snapshots || {};
+        const providers = memoryHealth.providers || {};
+        const bytes = Number(store.bytes) || 0;
+        const size = bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : bytes >= 1024 ? Math.round(bytes / 1024) + " KB" : bytes + " B";
+        const providerNames = (providers.list || []).map((provider) => provider.id).join(", ");
+        healthPanel = h("details", { className: "dsh-memory-trash" },
+          h("summary", null, t("memory.health.title")),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.health.store", { path: store.path || "", size })),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.health.counts", { active: hs.active || 0, candidate: hs.candidate || 0, archived: hs.archived || 0, episodes: hs.episodes || 0, trash: hs.trash || 0, expired: hs.trashExpired || 0 })),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.health.snapshots", { count: snapshots.count || 0 })),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.health.providers", { builtin: providers.builtin || 0, external: providers.external || 0, names: providerNames })),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.health.feedback", { helpful: hs.feedbackHelpful || 0, notHelpful: hs.feedbackNotHelpful || 0 })),
+        );
+      }
+
       let conflictsPanel = null;
       if (memoryEntries !== null) {
         const conflictEntriesText = (proposal) => proposal.entryIds.map((id) => {
@@ -1587,6 +1646,7 @@ window.__ModuleLoader__.load({
         memoryForm,
         memoryBody,
         conflictsPanel,
+        healthPanel,
         h("details", { className: "dsh-memory-trash" },
           h("summary", null, t("memory.backup.title")),
           h("p", { className: "dsh-memory-scope-note" }, t("memory.backup.note")),

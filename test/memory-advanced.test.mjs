@@ -138,3 +138,30 @@ test("hybrid recall combines lexical scores with optional vectors and falls back
   assert.equal(fallback[0].embeddingError, "embedder offline");
   assert.equal((await core.recallHybrid({ query: "猫", limit: 2 }))[0].entry.id, cat.entry.id);
 });
+
+
+test("helpful feedback modestly boosts explained recall and totals appear in stats without creating matches", async (t) => {
+  const core = await makeCore(t);
+  const a = await core.remember({ text: "用户喜欢薄荷茶", kind: "preference" });
+  const b = await core.remember({ text: "用户喜欢薄荷茶。", kind: "preference" });
+  const baseline = await core.recallDetailed({ query: "薄荷茶", limit: 5 });
+  const target = baseline[baseline.length - 1];
+  assert.ok(target);
+  await core.recordFeedback(target.entry.id, "helpful");
+  await core.recordFeedback(target.entry.id, "helpful");
+  const after = await core.recallDetailed({ query: "薄荷茶", limit: 5 });
+  const row = after.find((item) => item.entry.id === target.entry.id);
+  assert.ok(row.score > target.score);
+  assert.ok(row.reasons.includes("helpful feedback 2"));
+  const stats = await core.stats();
+  assert.equal(stats.feedbackHelpful, 2);
+  assert.equal(stats.feedbackNotHelpful, 0);
+  await core.recordFeedback(target.entry.id, "not_helpful");
+  const updated = await core.get(target.entry.id);
+  assert.equal(updated.feedback.helpful, 2);
+  assert.equal(updated.feedback.notHelpful, 1);
+  const none = await core.recallDetailed({ query: "完全无关", limit: 5 });
+  assert.equal(none.some((item) => item.entry.id === target.entry.id), false);
+  assert.ok((await core.recallDetailed({ query: "薄荷茶" })).some((item) => item.entry.id === a.entry.id || item.entry.id === b.entry.id));
+  await assert.rejects(() => core.recordFeedback(a.entry.id, "bad"), /helpful or not_helpful/);
+});

@@ -18,6 +18,10 @@ Treat this file as private user data. It is not encrypted at rest. Snapshots and
 
 Before storing new or edited memory text, pet excerpts, and source quotes/notes, Memory Book detects high-confidence secret patterns (private keys, bearer/authorization headers, common API token prefixes, JWTs, password/token assignments) and replaces the matched values with `[REDACTED]`. Existing stores are redacted in memory on load. The detector is a best-effort safety net, not a guarantee: do not paste secrets into memories, and review exported JSON and snapshots. Archived memories are retained, not deleted; lifecycle maintenance is explicit. See README for the exact patterns and lifecycle behavior.
 
+## Feedback, health, and external providers
+
+Recall feedback counters (helpful/not helpful and lastAt) are stored on memory entries in the local store. Health diagnostics read the store stat, the snapshot directory listing, provider registry metadata, and aggregate counts; they do not leave the machine. External providers registered with ctx.memoryHub receive the query and context ids, and their returned snippets are shown like built-in results. Register only trusted local plugins as providers; a provider is responsible for its own data handling. Per-agent policies can restrict or disable unified-source reads but do not govern the separate memory_search/memory_recall tools.
+
 ## Read-only source search
 
 The Unified sources tab and the `memory_unified_search` tool can query other local DSH data on demand: raw session text, text files in the current session's workspace, the current session's Timeline task trees, and pet excerpts already in the Memory Book store. These queries do not copy, index, or write that source data into the Memory Book store. Results are returned to the local dialog or the requesting agent like any other tool result. Workspace search skips hidden entries, symlinks, dependency/build directories, binaries, and files over 256 KiB, and is bounded to 1600 text files at depth 6. Timeline search reads task trees, not reports or private internals.

@@ -192,6 +192,14 @@ function entrySearchText(entry) {
   return (entry.text + " " + (entry.tags || []).join(" ") + " " + entry.kind + " " + entry.scope).toLowerCase();
 }
 
+function feedbackBoost(entry) {
+  const feedback = entry && entry.feedback;
+  if (!feedback || typeof feedback !== "object") return 0;
+  const helpful = Math.max(0, Math.min(20, Number(feedback.helpful) || 0));
+  const notHelpful = Math.max(0, Math.min(20, Number(feedback.notHelpful) || 0));
+  return Math.min(4, helpful * 0.75) - Math.min(4, notHelpful * 0.5);
+}
+
 function scoreText(haystack, query, tokens, recency, importance, pinned) {
   const needle = normalizeKey(query);
   let score = 0;
@@ -369,6 +377,7 @@ export function createMemoryCore(options) {
       ...(Array.isArray(entry.consolidates) ? { consolidates: [...new Set(entry.consolidates.filter((id) => typeof id === "string" && id !== ""))].slice(0, 8) } : {}),
       ...(Number.isFinite(entry.archivedAt) ? { archivedAt: entry.archivedAt } : {}),
       ...(Number.isFinite(entry.consolidatedAt) ? { consolidatedAt: entry.consolidatedAt } : {}),
+      ...(entry.feedback && typeof entry.feedback === "object" ? { feedback: { helpful: Math.max(0, Math.min(1000, Math.floor(Number(entry.feedback.helpful) || 0))), notHelpful: Math.max(0, Math.min(1000, Math.floor(Number(entry.feedback.notHelpful) || 0))), lastAt: Number.isFinite(entry.feedback.lastAt) ? entry.feedback.lastAt : null } } : {}),
       createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : now(),
       updatedAt: Number.isFinite(entry.updatedAt) ? entry.updatedAt : now(),
       lastConfirmedAt: Number.isFinite(entry.lastConfirmedAt) ? entry.lastConfirmedAt : null,
@@ -581,6 +590,28 @@ export function createMemoryCore(options) {
     });
   }
 
+  async function recordFeedback(id, value) {
+    return serial(async () => {
+      await ensureLoaded();
+      if (typeof id !== "string" || id === "") throw new MemoryCoreError("memory id is required", "INVALID_ID");
+      const entry = findEntry(id);
+      if (!entry) throw new MemoryCoreError("memory not found: " + id, "NOT_FOUND");
+      if (value !== "helpful" && value !== "not_helpful") throw new MemoryCoreError("feedback must be helpful or not_helpful", "INVALID_INPUT");
+      const timestamp = now();
+      const previous = entry.feedback && typeof entry.feedback === "object" ? entry.feedback : { helpful: 0, notHelpful: 0, lastAt: null };
+      entry.feedback = {
+        helpful: Math.max(0, Math.min(1000, Math.floor(Number(previous.helpful) || 0))),
+        notHelpful: Math.max(0, Math.min(1000, Math.floor(Number(previous.notHelpful) || 0))),
+        lastAt: timestamp,
+      };
+      if (value === "helpful") entry.feedback.helpful = Math.min(1000, entry.feedback.helpful + 1);
+      else entry.feedback.notHelpful = Math.min(1000, entry.feedback.notHelpful + 1);
+      state.updatedAt = timestamp;
+      await persist();
+      return toPublicEntry(entry);
+    });
+  }
+
   async function forget(id) {
     return serial(async () => {
       await ensureLoaded();
@@ -770,6 +801,8 @@ export function createMemoryCore(options) {
     if (matched.length > 0) reasons.push("matched: " + matched.slice(0, 8).join(", "));
     if (entry.pinned) reasons.push("pinned");
     reasons.push("importance " + (entry.importance || 3));
+    if (entry.feedback && entry.feedback.helpful > 0) reasons.push("helpful feedback " + entry.feedback.helpful);
+    if (entry.feedback && entry.feedback.notHelpful > 0) reasons.push("not-helpful feedback " + entry.feedback.notHelpful);
     const days = Math.max(0, (timestamp - (entry.updatedAt || 0)) / 86400000);
     if (days < 1) reasons.push("updated today");
     else if (days <= 90) reasons.push("updated " + Math.floor(days) + "d ago");
@@ -786,11 +819,15 @@ export function createMemoryCore(options) {
       const entries = visibleEntries(filterEntries(state.entries, { scopes: opt.scopes, scope: opt.scope, kinds: opt.kinds, statuses: ["active"] }));
       const timestamp = now();
       const tokens = tokensOf(query);
-      const scored = entries.map((entry) => ({
-        entry,
-        score: query.trim() === "" ? 0 : scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true),
-        reasons: recallReasons(entry, query, tokens, timestamp),
-      })).filter((item) => query.trim() === "" || item.score > 0);
+      const scored = entries.map((entry) => {
+        const lexicalScore = query.trim() === "" ? 0 : scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true);
+        return {
+          entry,
+          lexicalScore,
+          score: lexicalScore + feedbackBoost(entry),
+          reasons: recallReasons(entry, query, tokens, timestamp),
+        };
+      }).filter((item) => query.trim() === "" || item.lexicalScore > 0);
       scored.sort((a, b) => (query.trim() === "" ? compareDefault(a.entry, b.entry) : (b.score - a.score || compareDefault(a.entry, b.entry))));
       const byId = new Map(scored.map((item) => [item.entry.id, item]));
       const chosen = [];
@@ -858,9 +895,10 @@ export function createMemoryCore(options) {
       if (!vector && embed) {
         try { vector = await embed(entrySearchText(entry)); } catch (error) { if (!embedError) embedError = error instanceof Error ? error.message : String(error); }
       }
-      const lexicalScore = scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true);
+      const lexicalBase = scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true);
+      const lexicalScore = Math.max(0, lexicalBase + feedbackBoost(entry));
       const vectorScore = vector ? cosineSimilarity(queryVector, vector) : null;
-      if (lexicalScore <= 0 && (vectorScore === null || vectorScore < minVectorSimilarity)) continue;
+      if (lexicalBase <= 0 && (vectorScore === null || vectorScore < minVectorSimilarity)) continue;
       const score = combineHybridScore(lexicalScore, vectorScore === null ? 0 : vectorScore, vectorWeight);
       const reasons = recallReasons(entry, query, tokens, timestamp);
       if (vectorScore !== null) reasons.push("vector " + vectorScore.toFixed(3));
@@ -1015,9 +1053,15 @@ export function createMemoryCore(options) {
       const episodes = state.episodes.filter((episode) => !isPetExcluded(episode.petId));
       const timestamp = now();
       const result = { total: entries.length, active: 0, candidate: 0, archived: 0, pinned: 0, episodes: episodes.length, hiddenByExclusion: state.entries.length - entries.length, hiddenEpisodes: state.episodes.length - episodes.length, trash: state.trash.length, trashEntries: state.trash.filter((record) => record.kind === "entry").length, trashEpisodes: state.trash.filter((record) => record.kind === "episode").length, trashExpired: state.trash.filter((record) => (record.expiresAt || 0) <= timestamp).length };
+      result.feedbackHelpful = 0;
+      result.feedbackNotHelpful = 0;
       for (const entry of entries) {
         result[entry.status] = (result[entry.status] || 0) + 1;
         if (entry.status === "active" && entry.pinned) result.pinned += 1;
+        if (entry.feedback && typeof entry.feedback === "object") {
+          result.feedbackHelpful += Math.max(0, Number(entry.feedback.helpful) || 0);
+          result.feedbackNotHelpful += Math.max(0, Number(entry.feedback.notHelpful) || 0);
+        }
       }
       return result;
     });
@@ -1250,6 +1294,7 @@ export function createMemoryCore(options) {
     recall,
     recallDetailed,
     recallHybrid,
+    recordFeedback,
     detectConflicts,
     createConsolidationCandidate,
     applyLifecycle,

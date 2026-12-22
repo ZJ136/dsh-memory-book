@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+- Add Memory Hub (ctx.memoryHub): external read-only provider registration, built-in/external source routing, round-robin interleaving, independent provider errors, and per-agent/session read policies (agentPolicies default/preset/session: sources, maxResults, enabled).
+- Add health snapshot and dialog Health overview: store path/size, counts, snapshot count, provider registry, lifecycle thresholds, and feedback totals.
+- Add helpful/not-helpful recall feedback in the UI and via memory_feedback/route; bounded feedback boost in recallDetailed and recallHybrid, plus feedback reasons and stats.
+- Add memory-hub.js, ./hub export, docs/PROVIDER_SDK.md provider SDK guide, and Host/hub/feedback tests.
+- 30 tests pass; verified Health overview live in the DSH dialog.
+
 ## 0.6.0
 
 - Add sensitive-token detection and redaction for memory writes, edits, pet excerpts, source quotes/notes, and legacy stores; expose scanSensitive/redactSensitive and a redacted UI notice.

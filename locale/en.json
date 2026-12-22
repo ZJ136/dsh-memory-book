@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Memory Book",
-    "description": "Manage shared long-term memories and recall exact DSH session excerpts: exclusions, reversible trash, backups, candidate review, explained and optional hybrid recall, conflict/consolidation review, sensitive-data redaction, lifecycle maintenance, unified read-only sources, and a local memory provider for dsh-pet."
+    "description": "Shared long-term memories and recall from the composer dock: exclusions, trash, backups, candidate/consolidation review, explained and optional hybrid recall, redaction/lifecycle, unified read-only sources, a Memory Hub with per-agent policies, health/feedback, and a local provider for dsh-pet."
   }
 }

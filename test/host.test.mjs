@@ -5,23 +5,24 @@ import os from "node:os";
 import path from "node:path";
 import { apply } from "../index.js";
 
-async function makeHost(t, setup) {
+async function makeHost(t, setup, config = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-host-test-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const storeFile = path.join(dir, "memories.json");
   const tools = new Map();
   let routeHandler = null;
   let core = null;
+  let hub = null;
   const ctx = {
     logger: null,
-    provide(name, value) { if (name === "memoryBook") core = value; },
+    provide(name, value) { if (name === "memoryBook") core = value; if (name === "memoryHub") hub = value; },
     effect(fn) { return fn(); },
     inject() {},
     tools: { register(definition) { tools.set(definition.name, definition); } },
     webServer: { register(definition) { routeHandler = definition.handler; } },
   };
   if (typeof setup === "function") Object.assign(ctx, await setup(dir));
-  apply(ctx, { storeFile, trashRetentionDays: 30 });
+  apply(ctx, { storeFile, trashRetentionDays: 30, ...config });
   async function route(body) {
     const text = JSON.stringify(body);
     const req = {
@@ -42,7 +43,7 @@ async function makeHost(t, setup) {
       routeHandler(req, res).catch(reject);
     });
   }
-  return { core, tools, route, dir, storeFile };
+  return { core, hub, tools, route, dir, storeFile };
 }
 
 test("host tools and memory route support reversible forget, explained recall, bulk review, and export/import", async (t) => {
@@ -210,4 +211,41 @@ test("host routes and tools expose conflict review, reversible consolidation, an
   response = await host.route({ action: "lifecycle", archiveDays: 0 });
   assert.equal(response.status, 200);
   assert.equal(response.body.lifecycleResult.archived, 0);
+});
+
+
+test("Memory Hub provider registry, per-agent policy, feedback, and health panel are wired through the Host", async (t) => {
+  const host = await makeHost(t, null, { agentPolicies: { default: { sources: ["memory", "custom"], maxResults: 2 } } });
+  const memory = await host.core.remember({ text: "统一策略测试记忆" });
+  await host.core.remember({ text: "统一策略测试第二记忆" });
+  host.hub.registerProvider({
+    id: "custom",
+    label: "Custom provider",
+    recall: async (query) => ({ items: [{ id: "c1", title: "Custom " + query, snippet: "external source", time: Date.now() }] }),
+  });
+  let response = await host.route({ action: "unified", query: "统一策略", limit: 10 });
+  assert.equal(response.status, 200);
+  assert.ok(response.body.items.some((item) => item.source === "memory"));
+  assert.ok(response.body.items.some((item) => item.source === "custom"));
+  assert.ok(response.body.items.length <= 2);
+  assert.equal(response.body.policy.applied.includes("default"), true);
+  assert.equal(response.body.providers.some((provider) => provider.id === "custom" && provider.kind === "external"), true);
+
+  response = await host.route({ action: "list" });
+  assert.equal(response.body.health.providers.external, 1);
+  assert.equal(response.body.health.store.path.endsWith("memories.json"), true);
+  assert.equal(response.body.health.stats.feedbackHelpful, 0);
+
+  response = await host.route({ action: "feedback", id: memory.entry.id, value: "helpful" });
+  assert.equal(response.body.feedbackResult.value, "helpful");
+  assert.equal(response.body.feedbackResult.feedback.helpful, 1);
+  assert.equal(response.body.health.stats.feedbackHelpful, 1);
+  assert.equal(response.body.entries.find((entry) => entry.id === memory.entry.id).feedback.helpful, 1);
+
+  const feedbackTool = host.tools.get("memory_feedback");
+  assert.ok(feedbackTool);
+  const feedbackText = await feedbackTool.execute({ id: memory.entry.id, value: "not_helpful" });
+  assert.match(feedbackText, /Recorded not helpful feedback/);
+  response = await host.route({ action: "feedback", id: memory.entry.id, value: "bad" });
+  assert.equal(response.status, 400);
 });
