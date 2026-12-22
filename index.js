@@ -348,6 +348,7 @@ function memorySnapshot(core, integration, query) {
     exclusions,
     trash,
     trashRetentionDays: core.trashRetentionDays,
+    staleAfterDays: core.staleAfterDays,
     integration: {
       petProviderId: integration.petProviderId,
       petProviderRegistered: integration.petProviderRegistered === true,
@@ -378,7 +379,8 @@ async function handleMemoryAction(core, integration, payload, ctx) {
     if (remembered && remembered.skipped) {
       throw new MemoryCoreError(remembered.reason === "excluded_pet" ? "this pet scope is excluded from memory" : "this session is excluded from memory", "EXCLUDED");
     }
-    return memorySnapshot(core, integration, "");
+    const snapshot = await memorySnapshot(core, integration, "");
+    return { ...snapshot, rememberResult: { id: remembered.entry.id, created: remembered.created === true, redacted: remembered.redacted === true } };
   }
   if (action === "update") {
     if (!payload.id || typeof payload.id !== "string") throw new MemoryCoreError("memory id is required", "INVALID_ID");
@@ -438,6 +440,29 @@ async function handleMemoryAction(core, integration, payload, ctx) {
   if (action === "snapshot") {
     const info = await core.createSnapshot(typeof payload.label === "string" ? payload.label : "manual");
     return { ...(await memorySnapshot(core, integration, "")), snapshot: info };
+  }
+  if (action === "conflicts") {
+    const result = await core.detectConflicts({
+      ...(Number.isInteger(payload.limit) ? { limit: payload.limit } : {}),
+      ...(payload.includeArchived === true ? { includeArchived: true } : {}),
+    });
+    return { ok: true, ...result };
+  }
+  if (action === "createConsolidation") {
+    const result = await core.createConsolidationCandidate(payload.entryIds, {
+      ...(payload.text !== undefined ? { text: payload.text } : {}),
+      ...(payload.kind !== undefined ? { kind: payload.kind } : {}),
+      ...(payload.importance !== undefined ? { importance: payload.importance } : {}),
+      ...(payload.tags !== undefined ? { tags: payload.tags } : {}),
+    });
+    return { ...(await memorySnapshot(core, integration, "")), consolidationResult: result };
+  }
+  if (action === "lifecycle") {
+    const result = await core.applyLifecycle({
+      ...(payload.archiveDays !== undefined ? { archiveDays: payload.archiveDays } : {}),
+      ...(payload.purgeExpiredTrash !== undefined ? { purgeExpiredTrash: payload.purgeExpiredTrash === true } : {}),
+    });
+    return { ...(await memorySnapshot(core, integration, "")), lifecycleResult: result };
   }
   throw new MemoryCoreError("unknown memory action: " + action, "UNKNOWN_ACTION");
 }
@@ -505,7 +530,7 @@ export function apply(ctx, config) {
   const configuredFile = config && typeof config.storeFile === "string" && config.storeFile.trim() !== "" ? config.storeFile.trim() : "";
   const storeFile = configuredFile || process.env.DSH_MEMORY_BOOK_FILE || defaultStorePath();
   const log = ctx.logger || null;
-  const core = createMemoryCore({ filePath: storeFile, log, ...(config && config.trashRetentionDays !== undefined ? { trashRetentionDays: config.trashRetentionDays } : {}) });
+  const core = createMemoryCore({ filePath: storeFile, log, ...(config && config.trashRetentionDays !== undefined ? { trashRetentionDays: config.trashRetentionDays } : {}), ...(config && config.staleAfterDays !== undefined ? { staleAfterDays: config.staleAfterDays } : {}) });
   const integration = { petProviderId: "memory-book", petProviderRegistered: false, error: null };
   const recallBudget = config && config.recallBudget && typeof config.recallBudget === "object" ? config.recallBudget : undefined;
 
@@ -690,6 +715,82 @@ export function apply(ctx, config) {
       return "Restored " + (result.kind === "entry" ? "long-term memory " : "pet conversation excerpt ") + id + ".";
     },
   }), "memory-book: memory_restore tool");
+
+  ctx.effect(() => ctx.tools.register({
+    name: "memory_find_conflicts",
+    description: "Read-only scan of active long-term memories for likely conflicts or overlap: opposite polarity, changed numeric values, near-duplicate wording, or shared terms in the same scope/kind. Returns proposal ids, entry ids, similarity, and a suggested text for review. Use only to surface candidates for the user; never confirm or merge automatically.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        limit: { type: "integer", minimum: 1, maximum: 20, description: "Maximum proposals to return. Defaults to 10." },
+        includeArchived: { type: "boolean", description: "Also compare archived memories. Defaults to false." },
+      },
+    },
+    output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+    host: "independent",
+    isConcurrencySafe: () => true,
+    async execute(args) {
+      const result = await core.detectConflicts({ limit: args && Number.isInteger(args.limit) ? args.limit : 10, includeArchived: !!(args && args.includeArchived === true) });
+      if (result.proposals.length === 0) return "memory_find_conflicts: no likely conflicts among " + result.scanned + " active memories.";
+      const entries = await core.list({ limit: 500 });
+      const byId = new Map(entries.map((entry) => [entry.id, entry]));
+      const lines = ["memory_find_conflicts: " + result.proposals.length + " proposals among " + result.scanned + " memories. These are heuristic candidates for user review, not facts."];
+      for (let i = 0; i < result.proposals.length; i += 1) {
+        const proposal = result.proposals[i];
+        lines.push((i + 1) + ". [" + proposal.type + "] similarity=" + proposal.similarity + " · proposal=" + proposal.id);
+        for (const id of proposal.entryIds) lines.push("   " + id + ": " + clip(byId.get(id) ? byId.get(id).text : "(missing)", 240));
+        lines.push("   suggested: " + clip(proposal.suggestedText, 360));
+      }
+      lines.push("Use memory_consolidate with entryIds (and optionally edited text) to create a candidate; confirmation is separate.");
+      return lines.join("\n");
+    },
+  }), "memory-book: memory_find_conflicts tool");
+
+  ctx.effect(() => ctx.tools.register({
+    name: "memory_consolidate",
+    description: "Create a reviewable consolidation candidate from 2-6 existing memories in the same scope. It combines sources/tags and keeps the proposed text as a candidate; it does not confirm the candidate or retire originals until the user confirms it in Memory Book. Use when the user asks to consolidate or resolve conflicting memories.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        entryIds: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 6, description: "Memory ids to consolidate." },
+        text: { type: "string", description: "Optional edited consolidation text. Defaults to joining the source texts with a semicolon." },
+      },
+      required: ["entryIds"],
+    },
+    output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+    host: "independent",
+    isConcurrencySafe: () => false,
+    async execute(args) {
+      const result = await core.createConsolidationCandidate(args && args.entryIds, { ...(args && args.text !== undefined ? { text: args.text } : {}) });
+      if (result.reused) return "Reused existing memory " + result.entry.id + " as the consolidation candidate; it was not confirmed automatically.";
+      return "Created consolidation candidate " + result.entry.id + " (" + result.entry.status + ") from " + result.entry.consolidates.length + " memories. Review and confirm it in Memory Book; originals move to trash only after confirmation.";
+    },
+  }), "memory-book: memory_consolidate tool");
+
+  ctx.effect(() => ctx.tools.register({
+    name: "memory_lifecycle",
+    description: "Run explicit Memory Book maintenance: purge expired trash and archive stale unpinned active memories. Use only when the user asks to clean up old memories. Pinned entries and candidates are left alone; archived entries are retained.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        archiveDays: { type: "integer", minimum: 0, maximum: 3650, description: "Archive unpinned active memories not updated for this many days. 0 disables archiving. Defaults to the configured staleAfterDays (180)." },
+        purgeExpiredTrash: { type: "boolean", description: "Purge expired trash first. Defaults to true." },
+      },
+    },
+    output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
+    host: "independent",
+    isConcurrencySafe: () => false,
+    async execute(args) {
+      const result = await core.applyLifecycle({
+        ...(args && args.archiveDays !== undefined ? { archiveDays: args.archiveDays } : {}),
+        ...(args && args.purgeExpiredTrash !== undefined ? { purgeExpiredTrash: args.purgeExpiredTrash === true } : {}),
+      });
+      return "memory_lifecycle: purged " + result.purgedTrash + " expired trash item(s); archived " + result.archived + " stale memory(ies) with archiveDays=" + result.archiveDays + ".";
+    },
+  }), "memory-book: memory_lifecycle tool");
 
   ctx.effect(() => ctx.tools.register({
     name: "memory_unified_search",

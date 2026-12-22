@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "0.5.0",
-  "description": "A local-first shared memory layer for DSH: curated long-term memories, grounded recall, session and pet exclusions, reversible trash, backup/import, candidate review, explained recall, unified read-only sources (sessions, workspace files, Timeline, pet excerpts), agent tools, and an optional dsh-pet provider.",
+  "version": "0.6.0",
+  "description": "A local-first shared memory layer for DSH: curated long-term memories, grounded recall, exclusions, reversible trash, backup/import, candidate review, explained and optional hybrid recall, conflict/consolidation review, sensitive-data redaction, lifecycle maintenance, unified read-only sources, agent tools, and an optional dsh-pet provider.",
   "type": "module",
   "icon": "./icon.svg",
   "exports": {
@@ -15,6 +15,7 @@
     "client.js",
     "memory-core.js",
     "memory-provider.js",
+    "memory-hybrid.js",
     "memory-sources.js",
     "cordis.patch.yml",
     "locale/*.json",

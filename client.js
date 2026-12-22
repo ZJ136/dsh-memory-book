@@ -77,6 +77,7 @@ window.__ModuleLoader__.load({
         "memory.ignore": "忽略",
         "memory.pinnedTag": "置顶",
         "memory.saved": "已保存。",
+        "memory.redactedSaved": "已保存；检测到敏感令牌并已自动脱敏。",
         "memory.created": "已记住。",
         "memory.confirmed": "已确认。",
         "memory.forgotten": "已忘记。",
@@ -141,6 +142,24 @@ window.__ModuleLoader__.load({
         "memory.backup.exported": "已导出备份。",
         "memory.backup.imported": "已导入：{entries} 条记忆、{episodes} 条片段。",
         "memory.backup.importError": "导入失败：请选择 Memory Book 导出的 JSON 文件。",
+        "memory.archivedCount": "归档 {count}",
+        "memory.conflicts.title": "冲突与整合",
+        "memory.conflicts.check": "检查潜在冲突",
+        "memory.conflicts.checking": "正在检查…",
+        "memory.conflicts.hint": "启发式检查同一作用域、同一类型的生效记忆；只生成待确认的整合候选，不会自动覆盖原记忆。",
+        "memory.conflicts.empty": "没有发现明显的冲突或重叠。",
+        "memory.conflicts.failed": "检查冲突失败，请稍后再试。",
+        "memory.conflicts.create": "生成整合候选",
+        "memory.conflicts.creating": "正在生成…",
+        "memory.conflicts.created": "已生成整合候选；确认前不会改动原记忆。",
+        "memory.conflicts.createFailed": "生成整合候选失败。",
+        "memory.conflicts.similarity": "相似度 {value}",
+        "memory.conflicts.between": "涉及：{entries}",
+        "memory.conflicts.type.opposite": "相反表述",
+        "memory.conflicts.type.different_value": "数值不同",
+        "memory.conflicts.type.near_duplicate": "近似重复",
+        "memory.conflicts.type.overlap": "主题重叠",
+        "memory.conflicts.confirmNote": "确认该候选后，原记忆会移入回收站（可恢复）。",
         "memory.scope.title": "记忆范围",
         "memory.scope.current": "当前会话：{title}",
         "memory.scope.currentUnknown": "当前会话",
@@ -238,6 +257,7 @@ window.__ModuleLoader__.load({
         "memory.ignore": "Ignore",
         "memory.pinnedTag": "Pinned",
         "memory.saved": "Saved.",
+        "memory.redactedSaved": "Saved; a sensitive token was detected and redacted automatically.",
         "memory.created": "Remembered.",
         "memory.confirmed": "Confirmed.",
         "memory.forgotten": "Forgotten.",
@@ -302,6 +322,24 @@ window.__ModuleLoader__.load({
         "memory.backup.exported": "Backup exported.",
         "memory.backup.imported": "Imported {entries} memories and {episodes} excerpts.",
         "memory.backup.importError": "Import failed: choose a JSON file exported by Memory Book.",
+        "memory.archivedCount": "archived {count}",
+        "memory.conflicts.title": "Conflicts & consolidation",
+        "memory.conflicts.check": "Check for conflicts",
+        "memory.conflicts.checking": "Checking…",
+        "memory.conflicts.hint": "Heuristic check of active memories in the same scope and kind. It only creates a candidate for review; nothing is overwritten automatically.",
+        "memory.conflicts.empty": "No obvious conflicts or overlap found.",
+        "memory.conflicts.failed": "Conflict check failed. Try again.",
+        "memory.conflicts.create": "Create consolidation candidate",
+        "memory.conflicts.creating": "Creating…",
+        "memory.conflicts.created": "Consolidation candidate created; originals stay unchanged until you confirm it.",
+        "memory.conflicts.createFailed": "Could not create the consolidation candidate.",
+        "memory.conflicts.similarity": "similarity {value}",
+        "memory.conflicts.between": "Between: {entries}",
+        "memory.conflicts.type.opposite": "Opposite wording",
+        "memory.conflicts.type.different_value": "Different value",
+        "memory.conflicts.type.near_duplicate": "Near duplicate",
+        "memory.conflicts.type.overlap": "Overlapping topic",
+        "memory.conflicts.confirmNote": "Confirming this candidate moves the originals to the trash (restorable).",
         "memory.scope.title": "Memory scope",
         "memory.scope.current": "Current conversation: {title}",
         "memory.scope.currentUnknown": "Current conversation",
@@ -522,6 +560,10 @@ window.__ModuleLoader__.load({
       const [unifiedError, setUnifiedError] = useState(null);
       const [unifiedSearchedQuery, setUnifiedSearchedQuery] = useState("");
       const [unifiedMeta, setUnifiedMeta] = useState(null);
+      const [conflicts, setConflicts] = useState(null);
+      const [conflictsBusy, setConflictsBusy] = useState(false);
+      const [conflictsError, setConflictsError] = useState(null);
+      const [consolidatingId, setConsolidatingId] = useState(null);
       const triggerRef = useRef(null);
       const dialogRef = useRef(null);
       const overlayRef = useRef(null);
@@ -631,6 +673,7 @@ window.__ModuleLoader__.load({
         if (payload.exclusions) setExclusions(payload.exclusions);
         if (Array.isArray(payload.trash)) setMemoryTrash(payload.trash);
         if (Number.isFinite(payload.trashRetentionDays)) setTrashRetentionDays(payload.trashRetentionDays);
+        setConflicts(null);
       };
 
       const callMemoryApi = async (action, fields, signal) => {
@@ -818,7 +861,8 @@ window.__ModuleLoader__.load({
           setFormOpen(false);
           setEditingId(null);
           setConfirmForgetId(null);
-          setMemoryNotice(t(wasEditing ? "memory.saved" : "memory.created"));
+          const redacted = !wasEditing && payload.rememberResult && payload.rememberResult.redacted === true;
+          setMemoryNotice(t(redacted ? "memory.redactedSaved" : wasEditing ? "memory.saved" : "memory.created"));
         } catch (saveError) {
           setMemoryError(t("memory.actionError"));
         } finally {
@@ -1002,6 +1046,41 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const findConflicts = async () => {
+        if (conflictsBusy || memoryBusy) return;
+        setConflictsBusy(true);
+        setConflictsError(null);
+        try {
+          const payload = await callMemoryApi("conflicts", { limit: 10 });
+          setConflicts(Array.isArray(payload.proposals) ? payload.proposals : []);
+        } catch (conflictError) {
+          setConflictsError(t("memory.conflicts.failed"));
+          setConflicts([]);
+        } finally {
+          setConflictsBusy(false);
+        }
+      };
+
+      const createConsolidation = async (proposal) => {
+        if (!proposal || consolidatingId || memoryBusy) return;
+        setConsolidatingId(proposal.id);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("createConsolidation", {
+            entryIds: proposal.entryIds,
+            ...(typeof proposal.suggestedText === "string" && proposal.suggestedText !== "" ? { text: proposal.suggestedText } : {}),
+          });
+          applyMemorySnapshot(payload);
+          setConflicts(null);
+          setMemoryNotice(t("memory.conflicts.created"));
+        } catch (consolidationError) {
+          setMemoryError(t("memory.conflicts.createFailed"));
+        } finally {
+          setConsolidatingId(null);
+        }
+      };
+
       const titleOf = (row) => (row && (row.displayTitle || row.title)) || t("result.fallbackTitle");
       const sourceText = (entry) => {
         const source = Array.isArray(entry.sources) ? entry.sources[0] : null;
@@ -1047,8 +1126,10 @@ window.__ModuleLoader__.load({
         : (someKnownPetsPaused ? t("memory.scope.petsSomeExcluded") : t("memory.scope.included"));
       const hiddenCount = Number(statValues.hiddenByExclusion) || 0;
       const trashCount = Number(statValues.trash) || memoryTrash.length;
+      const archivedCount = Number(statValues.archived) || 0;
       const statsText = t("memory.stats", { active: statValues.active || 0, candidate: statValues.candidate || 0, pinned: statValues.pinned || 0 })
         + (hiddenCount > 0 ? " · " + t("memory.hiddenCount", { count: hiddenCount }) : "")
+        + (archivedCount > 0 ? " · " + t("memory.archivedCount", { count: archivedCount }) : "")
         + (trashCount > 0 ? " · " + t("memory.trashCount", { count: trashCount }) : "");
 
       let rawBody = null;
@@ -1464,6 +1545,38 @@ window.__ModuleLoader__.load({
         );
       }
 
+      let conflictsPanel = null;
+      if (memoryEntries !== null) {
+        const conflictEntriesText = (proposal) => proposal.entryIds.map((id) => {
+          const found = allMemories.find((entry) => entry.id === id);
+          return found ? shortenText(found.text, 80) : id;
+        }).join(" ↔ ");
+        conflictsPanel = h("details", { className: "dsh-memory-trash" },
+          h("summary", null, t("memory.conflicts.title")),
+          h("p", { className: "dsh-memory-scope-note" }, t("memory.conflicts.hint")),
+          h("div", { className: "dsh-memory-actions" },
+            h("button", { type: "button", className: "dsh-memory-small-btn", disabled: conflictsBusy || memoryBusy, onClick: () => void findConflicts() },
+              conflictsBusy ? t("memory.conflicts.checking") : t("memory.conflicts.check")),
+          ),
+          conflictsError ? h("p", { className: "dsh-memory-status is-error", role: "status" }, conflictsError) : null,
+          conflicts === null ? null : conflicts.length === 0
+            ? h("p", { className: "dsh-memory-status", role: "status" }, t("memory.conflicts.empty"))
+            : h("ul", { className: "dsh-memory-results" }, conflicts.map((proposal) => h("li", { key: proposal.id, className: "dsh-memory-card" },
+                h("div", { className: "dsh-memory-card-head" },
+                  h("span", { className: "dsh-memory-chip" }, t("memory.conflicts.type." + proposal.type)),
+                  h("span", { className: "dsh-memory-result-when" }, t("memory.conflicts.similarity", { value: proposal.similarity })),
+                ),
+                h("p", { className: "dsh-memory-source" }, t("memory.conflicts.between", { entries: conflictEntriesText(proposal) })),
+                h("p", { className: "dsh-memory-card-text" }, proposal.suggestedText),
+                h("p", { className: "dsh-memory-scope-note" }, t("memory.conflicts.confirmNote")),
+                h("div", { className: "dsh-memory-actions" },
+                  h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy || consolidatingId !== null, onClick: () => void createConsolidation(proposal) },
+                    consolidatingId === proposal.id ? t("memory.conflicts.creating") : t("memory.conflicts.create")),
+                ),
+              ))),
+        );
+      }
+
       const memoryPanel = h(React.Fragment, null,
         h("div", { className: "dsh-memory-toolbar" },
           h("p", { className: "dsh-memory-stats", role: "status", "aria-live": "polite" }, statsText),
@@ -1473,6 +1586,7 @@ window.__ModuleLoader__.load({
         memoryScopePanel,
         memoryForm,
         memoryBody,
+        conflictsPanel,
         h("details", { className: "dsh-memory-trash" },
           h("summary", null, t("memory.backup.title")),
           h("p", { className: "dsh-memory-scope-note" }, t("memory.backup.note")),

@@ -170,3 +170,44 @@ test("unified search combines memory, session, workspace, Timeline, and episode 
   assert.ok(onlyMemory.body.counts.memory >= 1);
   assert.equal(onlyMemory.body.items.every((item) => item.source === "memory"), true);
 });
+
+
+test("host routes and tools expose conflict review, reversible consolidation, and lifecycle maintenance", async (t) => {
+  const host = await makeHost(t);
+  const like = await host.core.remember({ text: "我喜欢猫", kind: "preference" });
+  const dislike = await host.core.remember({ text: "我不喜欢猫", kind: "preference" });
+  let response = await host.route({ action: "conflicts", limit: 10 });
+  assert.equal(response.status, 200);
+  assert.ok(response.body.proposals.some((proposal) => proposal.type === "opposite"));
+  const proposal = response.body.proposals.find((item) => item.type === "opposite" && item.entryIds.includes(like.entry.id) && item.entryIds.includes(dislike.entry.id));
+  assert.ok(proposal);
+
+  const conflictsTool = host.tools.get("memory_find_conflicts");
+  const consolidateTool = host.tools.get("memory_consolidate");
+  const lifecycleTool = host.tools.get("memory_lifecycle");
+  assert.ok(conflictsTool && consolidateTool && lifecycleTool);
+  const conflictsText = await conflictsTool.execute({ limit: 5 });
+  assert.match(conflictsText, /memory_find_conflicts:/);
+  assert.match(conflictsText, /\[opposite\]/);
+
+  response = await host.route({ action: "createConsolidation", entryIds: proposal.entryIds, text: "用户现在不喜欢猫" });
+  assert.equal(response.status, 200);
+  const candidateId = response.body.consolidationResult.entry.id;
+  assert.equal(response.body.consolidationResult.entry.status, "candidate");
+  response = await host.route({ action: "confirm", id: candidateId });
+  assert.equal(response.body.entries.some((entry) => entry.id === candidateId && entry.status === "active"), true);
+  assert.equal(response.body.entries.some((entry) => entry.id === like.entry.id || entry.id === dislike.entry.id), false);
+  assert.ok(response.body.trash.some((record) => record.item.id === like.entry.id));
+  assert.ok(response.body.trash.some((record) => record.item.id === dislike.entry.id));
+
+  const dogA = await host.core.remember({ text: "用户喜欢狗", kind: "preference" });
+  const dogB = await host.core.remember({ text: "用户不喜欢狗", kind: "preference" });
+  const consolidateText = await consolidateTool.execute({ entryIds: [dogA.entry.id, dogB.entry.id], text: "用户现在不喜欢狗" }, { agent: { session: { id: "session-host-test" } } });
+  assert.match(consolidateText, /Created consolidation candidate/);
+  const lifecycleText = await lifecycleTool.execute({ archiveDays: 0 });
+  assert.match(lifecycleText, /memory_lifecycle:/);
+
+  response = await host.route({ action: "lifecycle", archiveDays: 0 });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.lifecycleResult.archived, 0);
+});

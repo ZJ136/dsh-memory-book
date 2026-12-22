@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- Add sensitive-token detection and redaction for memory writes, edits, pet excerpts, source quotes/notes, and legacy stores; expose scanSensitive/redactSensitive and a redacted UI notice.
+- Add heuristic conflict detection (opposite, different value, near duplicate, overlap), reviewable consolidation candidates, and reversible retirement of originals on confirmation.
+- Add explicit lifecycle maintenance: purge expired trash and archive stale unpinned active memories (staleAfterDays default 180).
+- Add optional recallHybrid with cosine similarity and weighted lexical/vector ranking; fall back to lexical when embeddings are unavailable.
+- Add Conflicts & consolidation UI section, memory_find_conflicts / memory_consolidate / memory_lifecycle tools, route actions, and config wiring.
+- Add four advanced core tests plus a Host integration test; 26 tests pass.
+
 ## 0.5.0
 
 - Add read-only unified source search across long-term memory, raw sessions, the current workspace text files, the current session Timeline task trees, and pet excerpts.

@@ -8,7 +8,8 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { cosineSimilarity, combineHybridScore, normalizeLexicalScore } from "./memory-hybrid.js";
 
 export const MEMORY_KINDS = ["fact", "preference", "relation", "event", "promise", "note"];
 export const MEMORY_STATUSES = ["active", "candidate", "archived"];
@@ -26,6 +27,43 @@ export class MemoryCoreError extends Error {
 export function normalizeMemoryText(value) {
   if (typeof value !== "string") return "";
   return value.replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+const SENSITIVE_PATTERNS = [
+  { kind: "private-key", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, replace: "[REDACTED private key]" },
+  { kind: "bearer-token", regex: /\bBearer\s+[A-Za-z0-9._~+\/-]{16,}=*/gi, replace: "Bearer [REDACTED]" },
+  { kind: "authorization-header", regex: /\bAuthorization\s*:\s*(?:Basic|Bearer)\s+[A-Za-z0-9._~+\/-]{8,}=*/gi, replace: "Authorization: [REDACTED]" },
+  { kind: "api-key", regex: /\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/g, replace: "[REDACTED key]" },
+  { kind: "jwt", regex: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, replace: "[REDACTED token]" },
+  { kind: "credential-assignment", regex: /\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)\s*[:=：]\s*([^\s,，;；]{4,})/gi, replace: (_match, label) => label + "=[REDACTED]" },
+  { kind: "credential-sentence", regex: /\b(password|passwd|secret|token)\s+is\s+([^\s,.;]{4,})/gi, replace: (_match, label) => label + " is [REDACTED]" },
+  { kind: "credential-zh", regex: /(密码|口令|令牌|密钥|验证码)\s*(?:是|为|[:：=])\s*[^\s,，。；;]{4,}/g, replace: (_match, label) => label + "：[REDACTED]" },
+];
+
+export function scanSensitive(value) {
+  const text = normalizeMemoryText(String(value ?? ""));
+  const kinds = [];
+  for (const pattern of SENSITIVE_PATTERNS) {
+    const probe = new RegExp(pattern.regex.source, pattern.regex.flags.includes("g") ? pattern.regex.flags : pattern.regex.flags + "g");
+    probe.lastIndex = 0;
+    if (probe.test(text)) kinds.push(pattern.kind);
+  }
+  return kinds;
+}
+
+export function redactSensitive(value) {
+  let text = normalizeMemoryText(String(value ?? ""));
+  const kinds = scanSensitive(text);
+  if (kinds.length === 0) return { text, redacted: false, kinds: [] };
+  for (const pattern of SENSITIVE_PATTERNS) {
+    pattern.regex.lastIndex = 0;
+    text = text.replace(pattern.regex, pattern.replace);
+  }
+  return { text: normalizeMemoryText(text), redacted: true, kinds };
+}
+
+function sanitizeText(value) {
+  return redactSensitive(value).text;
 }
 
 function clipString(value, max) {
@@ -89,8 +127,8 @@ function cleanSource(value) {
   if (Number.isInteger(value.eventSeq)) source.eventSeq = value.eventSeq;
   if (typeof value.petId === "string" && value.petId.trim() !== "") source.petId = value.petId.trim().slice(0, 100);
   if (Number.isFinite(value.turnTs)) source.turnTs = Math.trunc(value.turnTs);
-  if (typeof value.quote === "string" && value.quote.trim() !== "") source.quote = clipString(value.quote, 500);
-  if (typeof value.note === "string" && value.note.trim() !== "") source.note = value.note.trim().slice(0, 300);
+  if (typeof value.quote === "string" && value.quote.trim() !== "") source.quote = clipString(sanitizeText(value.quote), 500);
+  if (typeof value.note === "string" && value.note.trim() !== "") source.note = sanitizeText(value.note).slice(0, 300);
   return Object.keys(source).length > 0 ? source : null;
 }
 
@@ -246,6 +284,38 @@ export function extractCandidateMemories(text) {
   return found;
 }
 
+function stripNegations(text) {
+  return normalizeKey(text).replace(/不|没|没有|不是|无|not|no|never/g, "").replace(/\s+/g, " ").trim();
+}
+
+function compareMemoryTexts(a, b) {
+  const left = normalizeKey(a.text);
+  const right = normalizeKey(b.text);
+  if (left === right) return null;
+  const leftNoNegation = stripNegations(a.text);
+  const rightNoNegation = stripNegations(b.text);
+  const hasNegation = (text) => /不|没|不是|无|\bnot\b|\bno\b|\bnever\b/.test(text);
+  if (leftNoNegation !== "" && (leftNoNegation === right || rightNoNegation === left || (leftNoNegation === rightNoNegation && (hasNegation(left) || hasNegation(right))))) {
+    return { kind: "opposite", similarity: 1 };
+  }
+  if (/\d/.test(left) && /\d/.test(right) && left.replace(/\d+/g, "#") === right.replace(/\d+/g, "#")) {
+    return { kind: "different_value", similarity: 1 };
+  }
+  const leftTokens = new Set(tokensOf(a.text));
+  const rightTokens = new Set(tokensOf(b.text));
+  let intersection = 0;
+  for (const token of leftTokens) if (rightTokens.has(token)) intersection += 1;
+  const union = leftTokens.size + rightTokens.size - intersection;
+  const similarity = union > 0 ? intersection / union : 0;
+  if (similarity >= 0.72) return { kind: "near_duplicate", similarity };
+  if (similarity >= 0.45) return { kind: "overlap", similarity };
+  return null;
+}
+
+function conflictProposalId(ids, kind) {
+  return "con_" + createHash("sha1").update(ids.slice().sort().join("|") + "|" + kind).digest("hex").slice(0, 16);
+}
+
 export function createMemoryCore(options) {
   const opts = options || {};
   if (!opts.filePath) throw new Error("createMemoryCore requires filePath");
@@ -254,6 +324,8 @@ export function createMemoryCore(options) {
   const log = opts.log || null;
   const trashRetentionDays = Number.isFinite(opts.trashRetentionDays) ? Math.max(1, Math.min(3650, Math.floor(opts.trashRetentionDays))) : 30;
   const trashRetentionMs = trashRetentionDays * 24 * 60 * 60 * 1000;
+  const staleAfterDays = Number.isFinite(opts.staleAfterDays) ? Math.max(0, Math.min(3650, Math.floor(opts.staleAfterDays))) : 180;
+  const defaultEmbed = typeof opts.embed === "function" ? opts.embed : null;
 
   let state = null;
   let chain = Promise.resolve();
@@ -269,6 +341,15 @@ export function createMemoryCore(options) {
     return { version: 1, createdAt: timestamp, updatedAt: timestamp, entries: [], episodes: [], exclusions: { sessions: [], pets: [] }, trash: [] };
   }
 
+  function sanitizeTrashItem(item) {
+    const clone = structuredClone(item);
+    if (typeof clone.text === "string") clone.text = sanitizeText(clone.text);
+    if (typeof clone.userText === "string") clone.userText = sanitizeText(clone.userText);
+    if (typeof clone.replyText === "string") clone.replyText = sanitizeText(clone.replyText);
+    if (Array.isArray(clone.sources)) clone.sources = clone.sources.map(cleanSource).filter(Boolean).slice(0, 12);
+    return clone;
+  }
+
   function sanitizeLoaded(parsed) {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("memory store root is not an object");
     const next = emptyState();
@@ -277,14 +358,17 @@ export function createMemoryCore(options) {
     const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
     next.entries = entries.filter((entry) => entry && typeof entry === "object" && typeof entry.id === "string" && typeof entry.text === "string").map((entry) => ({
       id: entry.id,
-      text: normalizeMemoryText(entry.text),
+      text: sanitizeText(entry.text),
       kind: MEMORY_KINDS.includes(entry.kind) ? entry.kind : "fact",
       scope: typeof entry.scope === "string" ? entry.scope : "user",
       tags: normalizeTags(entry.tags),
       importance: normalizeImportance(entry.importance, 3),
       pinned: entry.pinned === true,
       status: MEMORY_STATUSES.includes(entry.status) ? entry.status : "active",
-      sources: Array.isArray(entry.sources) ? entry.sources.filter((item) => item && typeof item === "object").slice(0, 12) : [],
+      sources: Array.isArray(entry.sources) ? entry.sources.map(cleanSource).filter(Boolean).slice(0, 12) : [],
+      ...(Array.isArray(entry.consolidates) ? { consolidates: [...new Set(entry.consolidates.filter((id) => typeof id === "string" && id !== ""))].slice(0, 8) } : {}),
+      ...(Number.isFinite(entry.archivedAt) ? { archivedAt: entry.archivedAt } : {}),
+      ...(Number.isFinite(entry.consolidatedAt) ? { consolidatedAt: entry.consolidatedAt } : {}),
       createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : now(),
       updatedAt: Number.isFinite(entry.updatedAt) ? entry.updatedAt : now(),
       lastConfirmedAt: Number.isFinite(entry.lastConfirmedAt) ? entry.lastConfirmedAt : null,
@@ -294,8 +378,8 @@ export function createMemoryCore(options) {
       id: episode.id,
       petId: episode.petId,
       scope: typeof episode.scope === "string" ? episode.scope : "pet:" + episode.petId,
-      userText: typeof episode.userText === "string" ? episode.userText : "",
-      replyText: typeof episode.replyText === "string" ? episode.replyText : "",
+      userText: typeof episode.userText === "string" ? sanitizeText(episode.userText) : "",
+      replyText: typeof episode.replyText === "string" ? sanitizeText(episode.replyText) : "",
       ts: Number.isFinite(episode.ts) ? episode.ts : now(),
       ...(typeof episode.action === "string" ? { action: episode.action } : {}),
       ...(typeof episode.image === "string" ? { image: episode.image } : {}),
@@ -311,7 +395,7 @@ export function createMemoryCore(options) {
       .filter((item) => item && typeof item === "object" && (item.kind === "entry" || item.kind === "episode") && item.item && typeof item.item === "object" && typeof item.item.id === "string")
       .map((item) => ({
         kind: item.kind,
-        item: structuredClone(item.item),
+        item: sanitizeTrashItem(item.item),
         deletedAt: Number.isFinite(item.deletedAt) ? item.deletedAt : now(),
         expiresAt: Number.isFinite(item.expiresAt) ? item.expiresAt : now() + trashRetentionMs,
       }))
@@ -376,11 +460,33 @@ export function createMemoryCore(options) {
     return entries.filter((entry) => !isEntryExcluded(entry));
   }
 
+  function retireConsolidated(entry, timestamp) {
+    if (!Array.isArray(entry.consolidates) || entry.consolidates.length === 0) return 0;
+    const ids = new Set(entry.consolidates.filter((id) => typeof id === "string" && id !== entry.id));
+    if (ids.size === 0) return 0;
+    let retired = 0;
+    const remaining = [];
+    for (const original of state.entries) {
+      if (ids.has(original.id) && (original.status === "active" || original.status === "candidate")) {
+        state.trash.push({ kind: "entry", item: structuredClone(original), deletedAt: timestamp, expiresAt: timestamp + trashRetentionMs });
+        retired += 1;
+      } else {
+        remaining.push(original);
+      }
+    }
+    if (retired > 0) {
+      state.entries = remaining;
+      state.trash = state.trash.slice(-500);
+    }
+    return retired;
+  }
+
   async function remember(input) {
     return serial(async () => {
       await ensureLoaded();
       if (!input || typeof input !== "object") throw new MemoryCoreError("memory input must be an object", "INVALID_INPUT");
-      const text = normalizeMemoryText(input.text);
+      const safeText = redactSensitive(input.text);
+      const text = safeText.text;
       if (text === "") throw new MemoryCoreError("memory text must not be empty", "INVALID_TEXT");
       if (text.length > 2000) throw new MemoryCoreError("memory text must be 2000 characters or fewer", "INVALID_TEXT");
       const scope = normalizeScope(input.scope, "user");
@@ -390,6 +496,7 @@ export function createMemoryCore(options) {
       const pinned = input.pinned === true;
       const status = input.status === "candidate" ? "candidate" : "active";
       const source = cleanSource(input.source);
+      const consolidates = Array.isArray(input.consolidates) ? [...new Set(input.consolidates.filter((id) => typeof id === "string" && id !== ""))].slice(0, 8) : [];
       const scopePet = scope.startsWith("pet:") ? scope.slice(4) : "";
       let excludedReason = "";
       if (source && typeof source.sessionId === "string" && state.exclusions.sessions.includes(source.sessionId)) excludedReason = "excluded_session";
@@ -410,9 +517,10 @@ export function createMemoryCore(options) {
         }
         existing.updatedAt = timestamp;
         existing.sources = mergeSources(existing.sources, source ? [source] : []);
+        if (consolidates.length > 0) existing.consolidates = [...new Set([...(existing.consolidates || []), ...consolidates])].slice(0, 8);
         state.updatedAt = timestamp;
         await persist();
-        return { entry: toPublicEntry(existing), created: false };
+        return { entry: toPublicEntry(existing), created: false, ...(safeText.redacted ? { redacted: true } : {}) };
       }
       const entry = {
         id: "mem_" + randomUUID(),
@@ -424,6 +532,7 @@ export function createMemoryCore(options) {
         pinned,
         status,
         sources: source ? [source] : [],
+        ...(consolidates.length > 0 ? { consolidates } : {}),
         createdAt: timestamp,
         updatedAt: timestamp,
         lastConfirmedAt: status === "active" ? timestamp : null,
@@ -431,7 +540,7 @@ export function createMemoryCore(options) {
       state.entries.push(entry);
       state.updatedAt = timestamp;
       await persist();
-      return { entry: toPublicEntry(entry), created: true };
+      return { entry: toPublicEntry(entry), created: true, ...(safeText.redacted ? { redacted: true } : {}) };
     });
   }
 
@@ -443,7 +552,7 @@ export function createMemoryCore(options) {
       if (!entry) throw new MemoryCoreError("memory not found: " + id, "NOT_FOUND");
       if (!patch || typeof patch !== "object") throw new MemoryCoreError("patch must be an object", "INVALID_INPUT");
       if (patch.text !== undefined) {
-        const text = normalizeMemoryText(patch.text);
+        const text = redactSensitive(patch.text).text;
         if (text === "" || text.length > 2000) throw new MemoryCoreError("memory text must be 1-2000 characters", "INVALID_TEXT");
         entry.text = text;
       }
@@ -455,7 +564,14 @@ export function createMemoryCore(options) {
       if (patch.status !== undefined) {
         const previous = entry.status;
         entry.status = normalizeStatus(patch.status, entry.status);
-        if (entry.status === "active" && previous !== "active") entry.lastConfirmedAt = now();
+        if (entry.status === "active" && previous !== "active") {
+          const confirmedAt = now();
+          entry.lastConfirmedAt = confirmedAt;
+          if (Array.isArray(entry.consolidates) && entry.consolidates.length > 0) {
+            retireConsolidated(entry, confirmedAt);
+            entry.consolidatedAt = confirmedAt;
+          }
+        }
       }
       if (patch.source !== undefined) entry.sources = mergeSources(entry.sources, [cleanSource(patch.source)].filter(Boolean));
       entry.updatedAt = now();
@@ -698,6 +814,200 @@ export function createMemoryCore(options) {
     return detailed.map((item) => item.entry);
   }
 
+  async function recallHybrid(options) {
+    const opt = options || {};
+    const query = typeof opt.query === "string" ? opt.query : "";
+    const limit = Number.isInteger(opt.limit) ? Math.max(1, Math.min(20, opt.limit)) : 5;
+    const vectorWeight = Number.isFinite(opt.vectorWeight) ? Math.max(0, Math.min(1, opt.vectorWeight)) : 0.35;
+    if (query.trim() === "") {
+      const rows = await recallDetailed({ ...opt, limit });
+      return rows.map((row) => ({ ...row, lexicalScore: row.score, vectorScore: null, hybrid: false }));
+    }
+    let queryVector = Array.isArray(opt.queryVector) ? opt.queryVector : null;
+    let embedError = null;
+    const embed = typeof opt.embed === "function" ? opt.embed : defaultEmbed;
+    if (!queryVector && embed) {
+      try {
+        const vector = await embed(query);
+        if (Array.isArray(vector)) queryVector = vector;
+      } catch (error) {
+        embedError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    if (!queryVector) {
+      const rows = await recallDetailed({ ...opt, limit });
+      return rows.map((row) => ({ ...row, lexicalScore: row.score, vectorScore: null, hybrid: false, ...(embedError ? { embeddingError: embedError } : {}) }));
+    }
+    const entries = await list({
+      statuses: ["active"],
+      ...(opt.scope !== undefined ? { scope: opt.scope } : {}),
+      ...(opt.scopes !== undefined ? { scopes: opt.scopes } : {}),
+      ...(opt.kinds !== undefined ? { kinds: opt.kinds } : {}),
+      limit: 200,
+    });
+    const tokens = tokensOf(query);
+    const timestamp = now();
+    const minVectorSimilarity = Number.isFinite(opt.minVectorSimilarity) ? Math.max(-1, Math.min(1, opt.minVectorSimilarity)) : 0.2;
+    const vectorSource = opt.vectors && typeof opt.vectors === "object" ? opt.vectors : null;
+    const rows = [];
+    for (const entry of entries) {
+      if (opt.signal && opt.signal.aborted) throw new Error("memory recall cancelled");
+      let vector = null;
+      if (vectorSource) vector = vectorSource instanceof Map ? vectorSource.get(entry.id) : vectorSource[entry.id];
+      if (!vector && Array.isArray(entry.embedding)) vector = entry.embedding;
+      if (!vector && embed) {
+        try { vector = await embed(entrySearchText(entry)); } catch (error) { if (!embedError) embedError = error instanceof Error ? error.message : String(error); }
+      }
+      const lexicalScore = scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true);
+      const vectorScore = vector ? cosineSimilarity(queryVector, vector) : null;
+      if (lexicalScore <= 0 && (vectorScore === null || vectorScore < minVectorSimilarity)) continue;
+      const score = combineHybridScore(lexicalScore, vectorScore === null ? 0 : vectorScore, vectorWeight);
+      const reasons = recallReasons(entry, query, tokens, timestamp);
+      if (vectorScore !== null) reasons.push("vector " + vectorScore.toFixed(3));
+      rows.push({ entry, score, lexicalScore, vectorScore, reasons });
+    }
+    rows.sort((a, b) => b.score - a.score || compareDefault(a.entry, b.entry));
+    return rows.slice(0, limit).map((row) => ({
+      entry: toPublicEntry(row.entry),
+      score: Math.round(row.score * 100) / 100,
+      lexicalScore: Math.round(row.lexicalScore * 100) / 100,
+      vectorScore: row.vectorScore === null ? null : Math.round(row.vectorScore * 100) / 100,
+      hybrid: row.vectorScore !== null,
+      reasons: row.reasons,
+      ...(embedError ? { embeddingError: embedError } : {}),
+    }));
+  }
+
+  async function detectConflicts(options) {
+    return serial(async () => {
+      await ensureLoaded();
+      const opt = options || {};
+      const limit = Number.isInteger(opt.limit) ? Math.max(1, Math.min(50, opt.limit)) : 20;
+      const includeArchived = opt.includeArchived === true;
+      const active = visibleEntries(state.entries).filter((entry) => entry.status === "active" || (includeArchived && entry.status === "archived")).slice(0, 200);
+      const timestamp = now();
+      const proposals = [];
+      const priority = { opposite: 0, different_value: 1, near_duplicate: 2, overlap: 3 };
+      for (let i = 0; i < active.length; i += 1) {
+        for (let j = i + 1; j < active.length; j += 1) {
+          const left = active[i];
+          const right = active[j];
+          if (left.scope !== right.scope || left.kind !== right.kind) continue;
+          const comparison = compareMemoryTexts(left, right);
+          if (!comparison) continue;
+          const newer = (right.updatedAt || 0) >= (left.updatedAt || 0) ? right : left;
+          let suggestedText = newer.text;
+          if (comparison.kind === "overlap") {
+            const combined = left.text + "；" + right.text;
+            if (combined.length <= 2000) suggestedText = combined;
+          }
+          proposals.push({
+            id: conflictProposalId([left.id, right.id], comparison.kind),
+            type: comparison.kind,
+            entryIds: [left.id, right.id],
+            similarity: Math.round(comparison.similarity * 100) / 100,
+            suggestedText,
+            createdAt: timestamp,
+          });
+        }
+      }
+      proposals.sort((a, b) => (priority[a.type] - priority[b.type]) || (b.similarity - a.similarity) || (b.createdAt - a.createdAt));
+      return { proposals: proposals.slice(0, limit), scanned: active.length, generatedAt: timestamp };
+    });
+  }
+
+  async function createConsolidationCandidate(entryIds, options) {
+    return serial(async () => {
+      await ensureLoaded();
+      const opt = options || {};
+      const ids = Array.isArray(entryIds) ? [...new Set(entryIds.filter((id) => typeof id === "string" && id !== ""))] : [];
+      if (ids.length < 2 || ids.length > 6) throw new MemoryCoreError("consolidation requires 2-6 memory ids", "INVALID_INPUT");
+      const entries = ids.map((id) => findEntry(id));
+      if (entries.some((entry) => !entry)) throw new MemoryCoreError("one or more consolidation memories were not found", "NOT_FOUND");
+      if (entries.some((entry) => entry.status === "archived")) throw new MemoryCoreError("archived memories cannot be consolidated", "INVALID_INPUT");
+      const scope = entries[0].scope;
+      if (entries.some((entry) => entry.scope !== scope)) throw new MemoryCoreError("consolidation memories must share a scope", "INVALID_SCOPE");
+      const kind = normalizeKind(opt.kind, entries[0].kind);
+      let text;
+      if (opt.text !== undefined) {
+        text = redactSensitive(opt.text).text;
+        if (text === "" || text.length > 2000) throw new MemoryCoreError("consolidation text must be 1-2000 characters", "INVALID_TEXT");
+      } else {
+        text = entries.map((entry) => entry.text).join("；");
+        if (text.length > 2000) text = text.slice(0, 1999) + "…";
+        text = redactSensitive(text).text;
+      }
+      const timestamp = now();
+      const key = normalizeKey(text);
+      const existing = state.entries.find((entry) => !ids.includes(entry.id) && (entry.status === "active" || entry.status === "candidate") && entry.scope === scope && normalizeKey(entry.text) === key);
+      if (existing) {
+        existing.tags = normalizeTags([...(existing.tags || []), ...entries.flatMap((entry) => entry.tags || [])]);
+        existing.sources = mergeSources(existing.sources, [...entries.flatMap((entry) => entry.sources || []), { note: "Consolidation of " + ids.join(", ") }]);
+        existing.consolidates = [...new Set([...(existing.consolidates || []), ...ids])].slice(0, 8);
+        existing.updatedAt = timestamp;
+        state.updatedAt = timestamp;
+        await persist();
+        return { entry: toPublicEntry(existing), created: false, reused: true };
+      }
+      let importance = Math.max(...entries.map((entry) => entry.importance || 3));
+      if (opt.importance !== undefined) importance = normalizeImportance(opt.importance, importance);
+      const entry = {
+        id: "mem_" + randomUUID(),
+        text,
+        kind,
+        scope,
+        tags: normalizeTags([...entries.flatMap((item) => item.tags || []), ...(Array.isArray(opt.tags) ? opt.tags : [])]),
+        importance,
+        pinned: false,
+        status: "candidate",
+        sources: mergeSources([], [...entries.flatMap((item) => item.sources || []), { note: "Consolidation of " + ids.join(", ") }]),
+        consolidates: ids,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        lastConfirmedAt: null,
+      };
+      state.entries.push(entry);
+      state.updatedAt = timestamp;
+      await persist();
+      return { entry: toPublicEntry(entry), created: true };
+    });
+  }
+
+  async function applyLifecycle(options) {
+    return serial(async () => {
+      await ensureLoaded();
+      const opt = options || {};
+      const timestamp = now();
+      const archiveDays = Number.isFinite(opt.archiveDays) ? Math.max(0, Math.min(3650, Math.floor(opt.archiveDays))) : staleAfterDays;
+      const purgeExpired = opt.purgeExpiredTrash !== false;
+      let purgedTrash = 0;
+      if (purgeExpired) {
+        const before = state.trash.length;
+        state.trash = state.trash.filter((record) => (record.expiresAt || 0) > timestamp);
+        purgedTrash = before - state.trash.length;
+      }
+      let archived = 0;
+      const archivedIds = [];
+      if (archiveDays > 0) {
+        const cutoff = timestamp - archiveDays * 24 * 60 * 60 * 1000;
+        for (const entry of state.entries) {
+          if (entry.status === "active" && entry.pinned !== true && (entry.updatedAt || 0) < cutoff) {
+            entry.status = "archived";
+            entry.archivedAt = timestamp;
+            entry.updatedAt = timestamp;
+            archived += 1;
+            archivedIds.push(entry.id);
+          }
+        }
+      }
+      if (purgedTrash > 0 || archived > 0) {
+        state.updatedAt = timestamp;
+        await persist();
+      }
+      return { purgedTrash, archived, archivedIds, archiveDays, generatedAt: timestamp };
+    });
+  }
+
   async function stats() {
     return serial(async () => {
       await ensureLoaded();
@@ -723,12 +1033,14 @@ export function createMemoryCore(options) {
       const timestamp = Number.isFinite(turn.ts) ? Math.trunc(turn.ts) : now();
       const existing = state.episodes.find((episode) => episode.petId === petId && episode.ts === timestamp);
       if (existing) return { episode: structuredClone(existing), created: false };
+      const safeUser = redactSensitive(turn.userText);
+      const safeReply = redactSensitive(turn.replyText);
       const episode = {
         id: "ep_" + randomUUID(),
         petId,
         scope: "pet:" + petId,
-        userText: clipTextForEpisode(turn.userText, 4000),
-        replyText: clipTextForEpisode(turn.replyText, 4000),
+        userText: clipTextForEpisode(safeUser.text, 4000),
+        replyText: clipTextForEpisode(safeReply.text, 4000),
         ts: timestamp,
         ...(typeof turn.action === "string" && turn.action !== "" ? { action: turn.action.slice(0, 100) } : {}),
         ...(typeof turn.image === "string" && turn.image !== "" ? { image: turn.image.slice(0, 200) } : {}),
@@ -741,7 +1053,7 @@ export function createMemoryCore(options) {
       }
       state.updatedAt = now();
       await persist();
-      return { episode: structuredClone(episode), created: true };
+      return { episode: structuredClone(episode), created: true, ...(safeUser.redacted || safeReply.redacted ? { redacted: true } : {}) };
     });
   }
 
@@ -787,6 +1099,9 @@ export function createMemoryCore(options) {
           entry.status = "active";
           entry.lastConfirmedAt = timestamp;
           entry.updatedAt = timestamp;
+        }
+        for (const entry of candidates) {
+          if (state.entries.includes(entry)) retireConsolidated(entry, timestamp);
         }
       } else {
         const ids = new Set(candidates.map((entry) => entry.id));
@@ -934,6 +1249,10 @@ export function createMemoryCore(options) {
     search,
     recall,
     recallDetailed,
+    recallHybrid,
+    detectConflicts,
+    createConsolidationCandidate,
+    applyLifecycle,
     stats,
     recordEpisode,
     listEpisodes,
@@ -948,5 +1267,6 @@ export function createMemoryCore(options) {
     getExclusions,
     setExclusion,
     trashRetentionDays,
+    staleAfterDays,
   });
 }
