@@ -601,6 +601,7 @@ export function createMemoryCore(options) {
     if (retired > 0) {
       state.entries = remaining;
       state.trash = state.trash.slice(-500);
+      removeAffectForMemories([...ids]);
     }
     return retired;
   }

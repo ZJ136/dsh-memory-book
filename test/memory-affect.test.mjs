@@ -96,3 +96,20 @@ test("affect targeting an excluded or missing memory is rejected, clear is filte
   assert.equal((await core.listAffect({ includeExpired: true })).length, 0);
   assert.equal((await core.stats()).active, 0, "the affect cleanup does not change the memory lifecycle");
 });
+
+
+test("confirming a consolidation clears affect markers on retired originals but keeps the candidate's own markers", async (t) => {
+  const { core } = await makeCore(t);
+  const like = await core.remember({ text: "我喜欢猫", kind: "preference" });
+  const dislike = await core.remember({ text: "我不喜欢猫", kind: "preference" });
+  await core.markAffect({ owner: "persona:maid", targetId: like.entry.id, salience: 5 });
+  await core.markAffect({ owner: "persona:maid", targetId: dislike.entry.id, salience: 4 });
+  const candidate = await core.createConsolidationCandidate([like.entry.id, dislike.entry.id], { text: "用户现在不喜欢猫" });
+  await core.markAffect({ owner: "persona:maid", targetId: candidate.entry.id, salience: 3 });
+  await core.update(candidate.entry.id, { status: "active" });
+
+  const records = await core.listAffect({});
+  assert.equal(records.length, 1, "only the active consolidation keeps its affect marker");
+  assert.equal(records[0].targetId, candidate.entry.id);
+  assert.equal(records.some((record) => record.targetId === like.entry.id || record.targetId === dislike.entry.id), false);
+});

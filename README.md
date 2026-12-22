@@ -2,7 +2,7 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 2.1.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 2.1.1，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
@@ -130,7 +130,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - store 顶层 `affect: []`，与 `entries` 完全分开。记录字段：`id`（`aff_` 前缀）、`owner`（角色/智能体 id，允许字母数字和 `_.:-`，可含 `persona:` 前缀）、可选 `sessionId`、`targetType`（`memory | persona | session`）、可选 `targetId`、`salience`（1–5 的角色优先级，不是记忆 `importance`）、`tags`（最多 8 个，脱敏）、可选 `note`（脱敏、最多 500 字符）、`createdAt`、`updatedAt`、可选 `expiresAt`。
 - 相同 `owner + sessionId + targetType + targetId` 重复写入会更新同一条标记（upsert）；`memory` 目标必须存在且未被排除。过期记录默认不出现在列表中。最多保留 1000 条。
 - affect **不参与** `list/search/recall/recallDetailed/recallHybrid/detectConflicts/createConsolidationCandidate/applyLifecycle`、工作台或 `stats()`；`health.affect` 单独给出 `{ total, active, expired, byOwner }`。
-- 记忆被 `forget`、候选被批量忽略或回收站清理时，指向它的 affect 标记会级联删除；恢复原记忆不会恢复旧标记。排除会话会清除绑定该会话的 affect 标记，重新纳入不会恢复。
+- 记忆被 `forget`、批量忽略、回收站清理或整合候选确认退休原记忆时，指向它的 affect 标记会级联删除；恢复原记忆不会恢复旧标记。排除会话会清除绑定该会话的 affect 标记，重新纳入不会恢复。
 - `markAffect/listAffect/forgetAffect/clearAffect` 是独立 API；`clearAffect` 必须带过滤条件或 `all:true`。本版仅提供核心/Host/UI 分区，尚未接入具体女仆工具。
 
 ### 写入与恢复
@@ -210,7 +210,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。38 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。39 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出、整合退休 affect 回归。
 
 发布前的实际验证（本机 DSH 桌面版）：
 
@@ -232,6 +232,7 @@ node --test
 - 2.0 测试：35 个测试全部通过（新增证据/溯源、来源反馈与 Hub 排序、工作台、搜索存候选、单条/批量确认冲突提示、陈旧与过期清理）。
 - 2.1 UI：F5 后顶部有三个并列标签「长期记忆」「搜索」「情感分区」；切到「情感分区」，1 条记录显示 `persona:maid`、角色优先级 5、会话 `affect-ui-test`、标签 `important-to-me`/`warm`、备注和目标记忆预览；移除标记后分区为空，切回长期记忆仍为生效 1 且不显示 affect 记录；之后忘记并清空回收站，store 的 entries/episodes/trash/affect=0、sourceFeedback={}。
 - 2.1 测试：38 个测试全部通过（新增 affect 脱敏/隔离/upsert/过期、过滤清理、导入导出、Host action、健康分离与级联删除）。
+- 2.1.1 测试：39 个测试全部通过（新增整合确认退休原记忆时清理 affect、保留候选自身标记的回归）。
 - 此前还验证过真实 dsh-pet 对话的 provider 注册、capture、后续回合 recall；验证数据已删除。
 
 未承诺：内置嵌入模型/向量数据库（只提供可选接口）、自动裁决冲突（只给候选供审阅）、端到端加密、云同步、多用户。store 是本地明文 JSON，详见 [PRIVACY.md](./PRIVACY.md)。

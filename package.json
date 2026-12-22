@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "A local-first memory control plane for DSH: curated long-term memories with evidence/provenance, a pending workbench, unified search across sessions/workspace/Timeline/pet excerpts, candidate/consolidation review, source-level feedback, sensitive-data redaction, lifecycle maintenance, Memory Hub provider routing with per-agent read policies, an optional dsh-pet provider, and a separate affect partition for persona-scoped priorities/tags that never changes factual memory.",
   "type": "module",
   "icon": "./icon.svg",

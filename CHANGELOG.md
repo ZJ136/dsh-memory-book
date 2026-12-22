@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1
+
+- Fix affect cascade when a consolidation candidate is confirmed: retired original memories now have their affect annotations removed by retireConsolidated, while the active consolidation keeps its own markers.
+- Add regression coverage; 39 tests pass.
+
 ## 2.1.0
 
 - Add a separate top-level affect partition: owner/persona, optional session, targetType memory/persona/session with targetId, agent salience 1-5, tags, optional redacted note, expiry, createdAt/updatedAt. It is not part of entries or stats.
