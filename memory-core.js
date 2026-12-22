@@ -342,7 +342,7 @@ export function createMemoryCore(options) {
   }
 
   function isPetExcluded(petId) {
-    return typeof petId === "string" && state.exclusions.pets.includes(petId);
+    return typeof petId === "string" && (state.exclusions.pets.includes(petId) || state.exclusions.pets.includes("*"));
   }
 
   function isEntryExcluded(entry) {
@@ -656,9 +656,14 @@ export function createMemoryCore(options) {
       if (value === "") throw new MemoryCoreError("exclusion id must not be empty", "INVALID_ID");
       if (value.length > (kind === "session" ? 200 : 100)) throw new MemoryCoreError("exclusion id is too long", "INVALID_ID");
       const key = kind === "session" ? "sessions" : "pets";
-      const current = new Set(state.exclusions[key]);
-      if (excluded) current.add(value); else current.delete(value);
-      state.exclusions[key] = [...current];
+      if (kind === "pet" && value === "*") {
+        // The global pet switch is atomic: pausing all pets replaces individual pet pauses, and resuming all clears them.
+        state.exclusions.pets = excluded ? ["*"] : [];
+      } else {
+        const current = new Set(state.exclusions[key]);
+        if (excluded) current.add(value); else current.delete(value);
+        state.exclusions[key] = [...current];
+      }
       state.updatedAt = now();
       await persist();
       return { sessions: state.exclusions.sessions.slice(), pets: state.exclusions.pets.slice() };

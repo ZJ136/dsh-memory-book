@@ -8,7 +8,7 @@ By default the store is `$DSH_HOME/memory-book/memories.json` (on Windows, typic
 
 - long-term memory text, tags, notes, and sources (session ids, event sequence numbers, pet turn timestamps, quoted text);
 - pet conversation episodes with user and pet reply text;
-- memory exclusions (session ids and pet ids).
+- memory exclusions (session ids and pet ids; `pets: ["*"]` means all pet memory is paused).
 
 Treat this file as private user data. It is not encrypted at rest. Protect the DSH home directory and backups accordingly.
 

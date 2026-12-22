@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A local-first shared memory layer for DSH: curated long-term memories, grounded raw session recall, session and pet exclusions, agent tools, and an optional dsh-pet memory provider.",
   "type": "module",
   "icon": "./icon.svg",

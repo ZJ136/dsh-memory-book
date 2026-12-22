@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Make the pet memory pause control always visible in the Memory scope panel when dsh-pet is connected, even before any pet history exists.
+- Add a master "Pause all pet memory" / "Resume all pet memory" switch. Pausing all atomically replaces individual pet pauses with a `*` gate; resuming all clears every pet exclusion.
+- Keep per-pet pause/resume controls below the master switch, with all-paused and partly-paused states and distinct notices.
+- Add wildcard pet exclusion tests and matching zh/en labels.
+
 ## 0.3.0
 
 - Add per-conversation memory exclusions: a Memory scope panel toggles the current DSH conversation, lists excluded conversations, and lets you include them again.

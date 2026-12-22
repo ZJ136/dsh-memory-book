@@ -144,3 +144,28 @@ test("episodes de-duplicate and can be forgotten individually", async (t) => {
   assert.equal((await core.listEpisodes({})).length, 0);
   assert.equal(await core.forgetEpisode(first.episode.id), null);
 });
+
+test("wildcard pet exclusion pauses every pet and can be resumed", async (t) => {
+  const core = await makeCore(t);
+  await core.recordEpisode({ petId: "main", userText: "你好", replyText: "你好呀", ts: 7000 });
+  await core.recordEpisode({ petId: "buddy", userText: "你好", replyText: "嗨", ts: 7001 });
+  await core.remember({ text: "宠物偏好甲", scope: "pet:main", source: { petId: "main" } });
+  await core.remember({ text: "宠物偏好乙", scope: "pet:buddy", source: { petId: "buddy" } });
+
+  await core.setExclusion("pet", "main", true);
+  assert.deepEqual(await core.getExclusions(), { sessions: [], pets: ["main"] });
+  await core.setExclusion("pet", "*", true);
+  assert.deepEqual(await core.getExclusions(), { sessions: [], pets: ["*"] });
+  assert.equal((await core.listEpisodes({})).length, 0);
+  assert.equal((await core.list({})).length, 0);
+  assert.equal((await core.stats()).hiddenEpisodes, 2);
+  assert.equal((await core.stats()).hiddenByExclusion, 2);
+  assert.equal((await core.recordEpisode({ petId: "buddy", userText: "x", replyText: "y", ts: 7002 })).skipped, true);
+  assert.equal((await core.remember({ text: "不应保存", scope: "pet:buddy" })).skipped, true);
+
+  await core.setExclusion("pet", "*", false);
+  assert.deepEqual(await core.getExclusions(), { sessions: [], pets: [] });
+  assert.equal((await core.listEpisodes({})).length, 2);
+  assert.equal((await core.list({})).length, 2);
+  assert.equal((await core.stats()).hiddenByExclusion, 0);
+});

@@ -110,6 +110,13 @@ window.__ModuleLoader__.load({
         "memory.petExcludedNotice": "已暂停记录该宠物的对话。",
         "memory.petIncludedNotice": "已恢复记录该宠物的对话。",
         "memory.scope.petHint": "暂停后不会捕获新对话，已有片段和宠物作用域记忆会隐藏，可随时恢复。",
+        "memory.scope.petGlobal": "dsh-pet 对话记忆",
+        "memory.scope.petsAllExcluded": "全部已暂停",
+        "memory.scope.petsSomeExcluded": "部分已暂停",
+        "memory.pauseAllPets": "暂停所有宠物记忆",
+        "memory.resumeAllPets": "恢复所有宠物记忆",
+        "memory.allPetsExcludedNotice": "已暂停全部宠物对话记忆。",
+        "memory.allPetsIncludedNotice": "已恢复全部宠物对话记忆。",
       },
       en: {
         "dock.label": "Recall",
@@ -213,6 +220,13 @@ window.__ModuleLoader__.load({
         "memory.petExcludedNotice": "Pet conversation memory paused.",
         "memory.petIncludedNotice": "Pet conversation memory resumed.",
         "memory.scope.petHint": "While paused, new turns are not captured and existing excerpts and pet-scoped memories are hidden. You can resume at any time.",
+        "memory.scope.petGlobal": "dsh-pet conversation memory",
+        "memory.scope.petsAllExcluded": "All paused",
+        "memory.scope.petsSomeExcluded": "Partly paused",
+        "memory.pauseAllPets": "Pause all pet memory",
+        "memory.resumeAllPets": "Resume all pet memory",
+        "memory.allPetsExcludedNotice": "All pet conversation memory paused.",
+        "memory.allPetsIncludedNotice": "All pet conversation memory resumed.",
       },
     };
 
@@ -706,9 +720,10 @@ window.__ModuleLoader__.load({
         try {
           const payload = await callMemoryApi("setExclusion", { kind, id, excluded });
           applyMemorySnapshot(payload);
-          const noticeKey = kind === "session"
-            ? (excluded ? "memory.sessionExcludedNotice" : "memory.sessionIncludedNotice")
-            : (excluded ? "memory.petExcludedNotice" : "memory.petIncludedNotice");
+          let noticeKey;
+          if (kind === "session") noticeKey = excluded ? "memory.sessionExcludedNotice" : "memory.sessionIncludedNotice";
+          else if (id === "*") noticeKey = excluded ? "memory.allPetsExcludedNotice" : "memory.allPetsIncludedNotice";
+          else noticeKey = excluded ? "memory.petExcludedNotice" : "memory.petIncludedNotice";
           setMemoryNotice(t(noticeKey));
           setConfirmForgetId(null);
         } catch (scopeError) {
@@ -745,7 +760,7 @@ window.__ModuleLoader__.load({
       const currentSessionExcluded = currentSessionId !== "" && exclusionSessions.includes(currentSessionId);
       const currentSessionLabel = currentSessionId === "" ? t("memory.scope.currentUnknown") : (byId[currentSessionId] ? titleOf(byId[currentSessionId]) : shortenText(currentSessionId, 22));
       const excludedSessionRows = exclusionSessions.map((id) => ({ id, title: byId[id] ? titleOf(byId[id]) : shortenText(id, 22) }));
-      const petSet = new Set(exclusionPets);
+      const petSet = new Set(exclusionPets.filter((id) => id !== "*"));
       for (const episode of memoryEpisodes) if (episode && typeof episode.petId === "string" && episode.petId !== "") petSet.add(episode.petId);
       for (const entry of allMemories) {
         if (typeof entry.scope === "string" && entry.scope.startsWith("pet:")) { const petId = entry.scope.slice(4); if (petId !== "") petSet.add(petId); }
@@ -754,6 +769,13 @@ window.__ModuleLoader__.load({
         }
       }
       const knownPetIds = [...petSet];
+      const allPetsPaused = exclusionPets.includes("*");
+      const someKnownPetsPaused = knownPetIds.some((id) => exclusionPets.includes(id));
+      const petProviderRegistered = !!(memoryIntegration && memoryIntegration.petProviderRegistered);
+      const petMemoryAvailable = petProviderRegistered || exclusionPets.length > 0 || knownPetIds.length > 0;
+      const petGlobalStatus = allPetsPaused
+        ? t("memory.scope.petsAllExcluded")
+        : (someKnownPetsPaused ? t("memory.scope.petsSomeExcluded") : t("memory.scope.included"));
       const hiddenCount = Number(statValues.hiddenByExclusion) || 0;
       const statsText = t("memory.stats", { active: statValues.active || 0, candidate: statValues.candidate || 0, pinned: statValues.pinned || 0 })
         + (hiddenCount > 0 ? " · " + t("memory.hiddenCount", { count: hiddenCount }) : "");
@@ -982,7 +1004,7 @@ window.__ModuleLoader__.load({
       ) : null;
 
       let memoryScopePanel = null;
-      if (currentSessionId !== "" || excludedSessionRows.length > 0 || knownPetIds.length > 0) {
+      if (currentSessionId !== "" || excludedSessionRows.length > 0 || petMemoryAvailable) {
         memoryScopePanel = h("section", { className: "dsh-memory-scope", "aria-label": t("memory.scope.title") },
           h("p", { className: "dsh-memory-form-title" }, t("memory.scope.title")),
           currentSessionId !== "" ? h(React.Fragment, null,
@@ -1005,9 +1027,19 @@ window.__ModuleLoader__.load({
               h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => void setScopeExclusion("session", item.id, false) }, t("memory.includeSession")),
             )),
           ) : null,
-          knownPetIds.length > 0 ? h("div", { className: "dsh-memory-pets" },
+          petMemoryAvailable ? h("div", { className: "dsh-memory-pets" },
             h("p", { className: "dsh-memory-section-title" }, t("memory.scope.petsTitle")),
-            knownPetIds.map((petId) => {
+            h("div", { className: "dsh-memory-scope-row" },
+              h("span", { className: "dsh-memory-scope-text" }, t("memory.scope.petGlobal")),
+              h("span", { className: "dsh-memory-chip" }, petGlobalStatus),
+              h("button", {
+                type: "button",
+                className: "dsh-memory-small-btn",
+                disabled: memoryBusy,
+                onClick: () => void setScopeExclusion("pet", "*", !allPetsPaused),
+              }, allPetsPaused ? t("memory.resumeAllPets") : t("memory.pauseAllPets")),
+            ),
+            !allPetsPaused && knownPetIds.length > 0 ? knownPetIds.map((petId) => {
               const petExcluded = exclusionPets.includes(petId);
               return h("div", { key: petId, className: "dsh-memory-scope-row" },
                 h("span", { className: "dsh-memory-scope-text" }, t("memory.scope.pet", { pet: petId })),
@@ -1019,7 +1051,7 @@ window.__ModuleLoader__.load({
                   onClick: () => void setScopeExclusion("pet", petId, !petExcluded),
                 }, petExcluded ? t("memory.resumePet") : t("memory.pausePet")),
               );
-            }),
+            }) : null,
             h("p", { className: "dsh-memory-scope-note" }, t("memory.scope.petHint")),
           ) : null,
         );
