@@ -1,0 +1,12 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Memory book">
+  <rect x="5" y="4.5" width="26" height="27" rx="7" fill="url(#memory-book-cover)"/>
+  <path d="M12 10.5h12M12 15.5h9M12 20.5h6" stroke="#EAF2FF" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="24.5" cy="24" r="4.25" fill="#F7FBFF" stroke="#5E7FB4" stroke-width="1.4"/>
+  <path d="M27.6 27.1L30.5 30" stroke="#EAF2FF" stroke-width="1.8" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="memory-book-cover" x1="7" y1="5" x2="29" y2="31" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#42699F"/>
+      <stop offset="1" stop-color="#172A44"/>
+    </linearGradient>
+  </defs>
+</svg>

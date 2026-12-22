@@ -1,0 +1,13 @@
+node_modules/
+coverage/
+*.log
+*.tmp
+*.corrupt-*
+.DS_Store
+Thumbs.db
+.env
+.env.*
+# Local memory data must never be committed. The default store lives under DSH_HOME, outside this repo.
+memory-book/
+memories.json
+*.local.json

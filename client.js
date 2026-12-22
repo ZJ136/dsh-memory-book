@@ -1,0 +1,1098 @@
+window.__ModuleLoader__.load({
+  id: "@local/dsh-memory-book",
+  factory(require) {
+    const React = require("react");
+    const ReactDOM = require("react-dom");
+    const h = React.createElement;
+    const { useState, useEffect, useRef, useId } = React;
+    const NS = "memoryBook";
+
+    const DICT = {
+      zh: {
+        "dock.label": "回忆",
+        "dock.tooltip": "回忆册：长期记忆与原文检索",
+        "panel.title": "回忆册",
+        "panel.subtitle": "长期记忆与原文检索",
+        "tabs.label": "回忆册视图",
+        "tabs.memory": "长期记忆",
+        "tabs.raw": "原文检索",
+        "action.close": "关闭回忆册",
+        "search.label": "搜索所有会话",
+        "search.placeholder": "搜索以前聊过的词或句子…",
+        "search.button": "搜索",
+        "search.searching": "搜索中…",
+        "search.hint": "按原文字面匹配，不是语义搜索。输入一个会出现在对话里的词或短语。",
+        "search.emptyQuery": "先输入一个词或短语。",
+        "search.failed": "搜索失败，请稍后再试。",
+        "search.unavailable": "当前页面连接不到会话搜索服务，请刷新后再试。",
+        "search.empty": "没有找到相关回忆。",
+        "search.found": "找到 {count} 个会话",
+        "search.more": "还有更多匹配，试试更具体的关键词。",
+        "recent.title": "最近的会话",
+        "recent.empty": "还没有可搜索的会话。",
+        "result.fallbackTitle": "未命名会话",
+        "result.open": "打开会话：{title}",
+        "result.noSnippet": "（没有可显示的片段）",
+        "open.unavailable": "无法打开该会话。",
+        "memory.searchPlaceholder": "搜索长期记忆和候选…",
+        "memory.searchLabel": "搜索长期记忆",
+        "memory.hint": "这里只搜索长期记忆；想找原话请切换到“原文检索”。在 dsh-pet 里说“记住：…”会保存为置顶记忆，说“我喜欢…”之类会进入待确认。",
+        "memory.loading": "正在加载长期记忆…",
+        "memory.loadFailed": "读取长期记忆失败，请稍后再试。",
+        "memory.empty": "还没有长期记忆。可以点“记一条”，或在对话里明确说“记住…”。",
+        "memory.searchEmpty": "没有匹配这条查询的长期记忆。",
+        "memory.stats": "生效 {active} · 待确认 {candidate} · 置顶 {pinned}",
+        "memory.add": "记一条",
+        "memory.edit": "编辑",
+        "memory.save": "保存",
+        "memory.cancel": "取消",
+        "memory.pin": "置顶",
+        "memory.unpin": "取消置顶",
+        "memory.forget": "忘记",
+        "memory.confirmForget": "确认忘记",
+        "memory.confirm": "确认",
+        "memory.ignore": "忽略",
+        "memory.pinnedTag": "置顶",
+        "memory.saved": "已保存。",
+        "memory.created": "已记住。",
+        "memory.confirmed": "已确认。",
+        "memory.forgotten": "已忘记。",
+        "memory.actionError": "操作失败，请稍后再试。",
+        "memory.form.titleNew": "新增长期记忆",
+        "memory.form.titleEdit": "编辑长期记忆",
+        "memory.form.textLabel": "记忆内容",
+        "memory.form.textPlaceholder": "例如：用户喜欢喝薄荷茶。",
+        "memory.form.textRequired": "请先填写记忆内容。",
+        "memory.form.kindLabel": "类型",
+        "memory.form.scopeLabel": "作用域",
+        "memory.form.scopePlaceholder": "user / pet:main / workspace:name",
+        "memory.form.scopeInvalid": "作用域格式应像 user、pet:main 或 workspace:name。",
+        "memory.form.pinnedLabel": "置顶（每次召回优先带上）",
+        "memory.kind.fact": "事实",
+        "memory.kind.preference": "偏好",
+        "memory.kind.relation": "关系",
+        "memory.kind.event": "事件",
+        "memory.kind.promise": "约定",
+        "memory.kind.note": "备注",
+        "memory.scope.user": "用户",
+        "memory.sources.session": "来自会话 {id}",
+        "memory.sources.pet": "来自宠物 {pet} 的对话",
+        "memory.sources.manual": "手动记录",
+        "memory.sourceOpen": "查看来源",
+        "memory.section.active": "已生效 · {count}",
+        "memory.section.candidates": "待确认 · {count}",
+        "memory.section.episodes": "最近宠物对话片段 · {count}",
+        "memory.integration.on": "dsh-pet：已接入 memory-book provider",
+        "memory.integration.off": "dsh-pet：尚未接入",
+        "memory.integration.error": "dsh-pet 接入错误：{error}",
+        "memory.episode.user": "用户：{text}",
+        "memory.episode.pet": "宠物：{text}",
+        "memory.forgetEpisode": "忘记片段",
+        "memory.confirmForgetEpisode": "确认忘记片段",
+        "memory.episodeForgotten": "已忘记宠物对话片段。",
+        "memory.scope.title": "记忆范围",
+        "memory.scope.current": "当前会话：{title}",
+        "memory.scope.currentUnknown": "当前会话",
+        "memory.scope.included": "已纳入",
+        "memory.scope.excluded": "已排除",
+        "memory.excludeSession": "不记住此会话",
+        "memory.includeSession": "重新纳入",
+        "memory.scope.hint": "排除后，此会话不会出现在原文检索，来源为它的长期记忆也会隐藏；数据不会删除，可随时重新纳入。",
+        "memory.excludedSessions": "已排除的会话 · {count}",
+        "memory.hiddenCount": "另有 {count} 条被排除",
+        "memory.emptyHidden": "当前没有可见的长期记忆；有 {count} 条被排除规则隐藏。",
+        "memory.sessionExcludedNotice": "已排除此会话。",
+        "memory.sessionIncludedNotice": "已重新纳入此会话。",
+        "memory.scope.petsTitle": "宠物对话记忆",
+        "memory.scope.pet": "宠物：{pet}",
+        "memory.pausePet": "暂停记忆",
+        "memory.resumePet": "恢复记忆",
+        "memory.petExcludedNotice": "已暂停记录该宠物的对话。",
+        "memory.petIncludedNotice": "已恢复记录该宠物的对话。",
+        "memory.scope.petHint": "暂停后不会捕获新对话，已有片段和宠物作用域记忆会隐藏，可随时恢复。",
+      },
+      en: {
+        "dock.label": "Recall",
+        "dock.tooltip": "Memory Book: long-term memory and raw recall",
+        "panel.title": "Memory Book",
+        "panel.subtitle": "Long-term memory and raw recall",
+        "tabs.label": "Memory Book views",
+        "tabs.memory": "Long-term memory",
+        "tabs.raw": "Raw recall",
+        "action.close": "Close Memory Book",
+        "search.label": "Search all sessions",
+        "search.placeholder": "Search for a word or phrase from earlier chats…",
+        "search.button": "Search",
+        "search.searching": "Searching…",
+        "search.hint": "Literal text matching, not semantic search. Enter a word or phrase likely to appear in the conversation.",
+        "search.emptyQuery": "Enter a word or phrase first.",
+        "search.failed": "Search failed. Try again.",
+        "search.unavailable": "This page cannot reach session search. Refresh and try again.",
+        "search.empty": "No matching memories found.",
+        "search.found": "{count} sessions found",
+        "search.more": "More matches exist; try a narrower query.",
+        "recent.title": "Recent sessions",
+        "recent.empty": "There are no sessions to search yet.",
+        "result.fallbackTitle": "Untitled session",
+        "result.open": "Open session: {title}",
+        "result.noSnippet": "(no snippet available)",
+        "open.unavailable": "Could not open that session.",
+        "memory.searchPlaceholder": "Search long-term memories and candidates…",
+        "memory.searchLabel": "Search long-term memory",
+        "memory.hint": "This tab searches saved memories. Switch to Raw recall for exact old wording. In dsh-pet, “remember: …” is saved as a pinned memory; statements like “I like …” become candidates awaiting confirmation.",
+        "memory.loading": "Loading long-term memory…",
+        "memory.loadFailed": "Could not load long-term memory. Try again.",
+        "memory.empty": "No long-term memories yet. Use New memory, or explicitly say “remember …” in a conversation.",
+        "memory.searchEmpty": "No long-term memory matches this query.",
+        "memory.stats": "{active} active · {candidate} pending · {pinned} pinned",
+        "memory.add": "New memory",
+        "memory.edit": "Edit",
+        "memory.save": "Save",
+        "memory.cancel": "Cancel",
+        "memory.pin": "Pin",
+        "memory.unpin": "Unpin",
+        "memory.forget": "Forget",
+        "memory.confirmForget": "Confirm forget",
+        "memory.confirm": "Confirm",
+        "memory.ignore": "Ignore",
+        "memory.pinnedTag": "Pinned",
+        "memory.saved": "Saved.",
+        "memory.created": "Remembered.",
+        "memory.confirmed": "Confirmed.",
+        "memory.forgotten": "Forgotten.",
+        "memory.actionError": "That action failed. Try again.",
+        "memory.form.titleNew": "New long-term memory",
+        "memory.form.titleEdit": "Edit long-term memory",
+        "memory.form.textLabel": "Memory",
+        "memory.form.textPlaceholder": "For example: The user prefers mint tea.",
+        "memory.form.textRequired": "Enter the memory first.",
+        "memory.form.kindLabel": "Kind",
+        "memory.form.scopeLabel": "Scope",
+        "memory.form.scopePlaceholder": "user / pet:main / workspace:name",
+        "memory.form.scopeInvalid": "Scope should look like user, pet:main, or workspace:name.",
+        "memory.form.pinnedLabel": "Pin (include first in every recall)",
+        "memory.kind.fact": "Fact",
+        "memory.kind.preference": "Preference",
+        "memory.kind.relation": "Relation",
+        "memory.kind.event": "Event",
+        "memory.kind.promise": "Promise",
+        "memory.kind.note": "Note",
+        "memory.scope.user": "User",
+        "memory.sources.session": "From session {id}",
+        "memory.sources.pet": "From a conversation with pet {pet}",
+        "memory.sources.manual": "Entered manually",
+        "memory.sourceOpen": "View source",
+        "memory.section.active": "Active · {count}",
+        "memory.section.candidates": "Needs confirmation · {count}",
+        "memory.section.episodes": "Recent pet conversation excerpts · {count}",
+        "memory.integration.on": "dsh-pet: memory-book provider connected",
+        "memory.integration.off": "dsh-pet: not connected",
+        "memory.integration.error": "dsh-pet connection error: {error}",
+        "memory.episode.user": "User: {text}",
+        "memory.episode.pet": "Pet: {text}",
+        "memory.forgetEpisode": "Forget excerpt",
+        "memory.confirmForgetEpisode": "Confirm forget",
+        "memory.episodeForgotten": "Pet excerpt forgotten.",
+        "memory.scope.title": "Memory scope",
+        "memory.scope.current": "Current conversation: {title}",
+        "memory.scope.currentUnknown": "Current conversation",
+        "memory.scope.included": "Included",
+        "memory.scope.excluded": "Excluded",
+        "memory.excludeSession": "Exclude this conversation",
+        "memory.includeSession": "Include again",
+        "memory.scope.hint": "When excluded, this conversation is hidden from raw recall and memories sourced from it are hidden too. Nothing is deleted; you can include it again at any time.",
+        "memory.excludedSessions": "Excluded conversations · {count}",
+        "memory.hiddenCount": "{count} hidden by exclusions",
+        "memory.emptyHidden": "No visible long-term memories; {count} are hidden by exclusion rules.",
+        "memory.sessionExcludedNotice": "Conversation excluded.",
+        "memory.sessionIncludedNotice": "Conversation included again.",
+        "memory.scope.petsTitle": "Pet conversation memory",
+        "memory.scope.pet": "Pet: {pet}",
+        "memory.pausePet": "Pause memory",
+        "memory.resumePet": "Resume memory",
+        "memory.petExcludedNotice": "Pet conversation memory paused.",
+        "memory.petIncludedNotice": "Pet conversation memory resumed.",
+        "memory.scope.petHint": "While paused, new turns are not captured and existing excerpts and pet-scoped memories are hidden. You can resume at any time.",
+      },
+    };
+
+    const STYLES = [
+      ".dsh-memory-trigger { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 22px; cursor: pointer; white-space: nowrap; }",
+      ".dsh-memory-trigger:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }",
+      ".dsh-memory-trigger-icon { width: 14px; height: 14px; flex: none; display: block; }",
+      ".dsh-memory-trigger:focus-visible, .dsh-memory-close:focus-visible, .dsh-memory-search-btn:focus-visible, .dsh-memory-result:focus-visible, .dsh-memory-input:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }",
+      ".dsh-memory-dialog button:focus-visible, .dsh-memory-dialog input:focus-visible, .dsh-memory-dialog textarea:focus-visible, .dsh-memory-dialog select:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }",
+      ".dsh-memory-overlay { position: fixed; inset: 0; z-index: 1300; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--dsw-alias-bg-mask-1, rgba(0, 0, 0, .24)); }",
+      ".dsh-memory-dialog { box-sizing: border-box; width: min(94vw, 680px); max-height: calc(100dvh - 32px); overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #fff)); color: var(--dsw-alias-label-primary); box-shadow: 0 20px 60px rgba(0, 0, 0, .28); }",
+      ".dsh-memory-dialog:focus { outline: none; }",
+      ".dsh-memory-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }",
+      ".dsh-memory-title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }",
+      ".dsh-memory-sub { margin: 2px 0 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }",
+      ".dsh-memory-close { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 20px; line-height: 1; cursor: pointer; }",
+      ".dsh-memory-close:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }",
+      ".dsh-memory-tabs { display: flex; gap: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--dsw-alias-border-l2); }",
+      ".dsh-memory-tab { appearance: none; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); padding: 6px 10px; font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; }",
+      ".dsh-memory-tab:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }",
+      ".dsh-memory-tab.is-active { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); font-weight: 600; }",
+      ".dsh-memory-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }",
+      ".dsh-memory-stats { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }",
+      ".dsh-memory-search { display: flex; gap: 8px; align-items: center; }",
+      ".dsh-memory-input { box-sizing: border-box; flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; }",
+      ".dsh-memory-input::placeholder, .dsh-memory-textarea::placeholder { color: var(--dsw-alias-label-secondary); }",
+      ".dsh-memory-search-btn { appearance: none; flex: none; height: 36px; padding: 0 16px; border: 1px solid var(--dsw-alias-label-primary); border-radius: 999px; background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-layer-1); font: inherit; font-size: 12px; line-height: 34px; cursor: pointer; white-space: nowrap; }",
+      ".dsh-memory-search-btn:disabled { opacity: .42; cursor: default; }",
+      ".dsh-memory-hint { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }",
+      ".dsh-memory-status { margin: 0; padding: 8px 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }",
+      ".dsh-memory-status.is-error { color: var(--dsw-alias-label-primary); font-weight: 600; }",
+      ".dsh-memory-notice { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }",
+      ".dsh-memory-section-title { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; font-weight: 500; }",
+      ".dsh-memory-results { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }",
+      ".dsh-memory-result { display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; text-align: left; cursor: pointer; }",
+      ".dsh-memory-result:hover { background: var(--dsw-alias-interactive-bg-hover); border-color: var(--dsw-alias-border-l3); }",
+      ".dsh-memory-result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }",
+      ".dsh-memory-result-title { min-width: 0; font-size: 13px; line-height: 19px; font-weight: 600; overflow-wrap: anywhere; }",
+      ".dsh-memory-result-when { flex: none; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; white-space: nowrap; }",
+      ".dsh-memory-snippet { margin: 5px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; white-space: pre-wrap; }",
+      ".dsh-memory-mark { padding: 0 1px; border-radius: 2px; background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); font-weight: 600; }",
+      ".dsh-memory-foot { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }",
+      ".dsh-memory-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }",
+      ".dsh-memory-stack { display: flex; flex-direction: column; gap: 10px; }",
+      ".dsh-memory-card { box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: transparent; }",
+      ".dsh-memory-card.is-candidate { border-style: dashed; }",
+      ".dsh-memory-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }",
+      ".dsh-memory-chip { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); font-size: 10px; line-height: 16px; }",
+      ".dsh-memory-card-text { margin: 6px 0 0; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; white-space: pre-wrap; }",
+      ".dsh-memory-source { margin: 5px 0 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; overflow-wrap: anywhere; }",
+      ".dsh-memory-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }",
+      ".dsh-memory-small-btn { appearance: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 999px; background: transparent; color: var(--dsw-alias-label-secondary); padding: 2px 10px; font: inherit; font-size: 11px; line-height: 20px; cursor: pointer; }",
+      ".dsh-memory-small-btn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l3); }",
+      ".dsh-memory-small-btn:disabled { opacity: .42; cursor: default; }",
+      ".dsh-memory-memform { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }",
+      ".dsh-memory-form-title { margin: 0; color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; font-weight: 600; }",
+      ".dsh-memory-textarea { box-sizing: border-box; width: 100%; min-height: 64px; resize: vertical; padding: 8px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 18px; }",
+      ".dsh-memory-form-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }",
+      ".dsh-memory-select { height: 30px; padding: 0 6px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; }",
+      ".dsh-memory-form-input { box-sizing: border-box; flex: 1; min-width: 150px; height: 30px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; }",
+      ".dsh-memory-check { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; cursor: pointer; }",
+      ".dsh-memory-episodes { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 8px; }",
+      ".dsh-memory-episodes summary { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; cursor: pointer; }",
+      ".dsh-memory-episode { padding: 6px 0; border-top: 1px solid var(--dsw-alias-border-l2); }",
+      ".dsh-memory-episode-text { margin: 2px 0 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }",
+      ".dsh-memory-scope { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }",
+      ".dsh-memory-scope-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }",
+      ".dsh-memory-scope-text { min-width: 0; color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }",
+      ".dsh-memory-scope-note { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }",
+      ".dsh-memory-excluded { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 6px; }",
+      ".dsh-memory-excluded summary { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; cursor: pointer; }",
+      ".dsh-memory-excluded-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0 0; }",
+      ".dsh-memory-pets { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 8px; }",
+      "@media (max-width: 460px) { .dsh-memory-overlay { padding: 0; } .dsh-memory-dialog { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; padding: 12px; gap: 10px; } }",
+    ].join("\n");
+
+    function serviceOf(host, name) {
+      if (!host || typeof host.get !== "function") return null;
+      try { return host.get(name) || null; } catch { return null; }
+    }
+
+    function formatWhen(ms) {
+      if (!Number.isFinite(ms)) return "";
+      try {
+        const date = new Date(ms);
+        const now = new Date();
+        const sameYear = date.getFullYear() === now.getFullYear();
+        return date.toLocaleDateString(undefined, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
+      } catch { return ""; }
+    }
+
+    function shortenText(value, max) {
+      const text = String(value || "");
+      return text.length <= max ? text : text.slice(0, max - 1) + "…";
+    }
+
+    function routeUrl(route) {
+      try { return new URL("dsh-memory-book/" + route, document.baseURI).toString(); }
+      catch { return "dsh-memory-book/" + route; }
+    }
+
+    async function postJson(route, body, signal) {
+      const response = await fetch(routeUrl(route), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      });
+      let payload = null;
+      try { payload = await response.json(); } catch { payload = null; }
+      if (!response.ok || !payload || payload.ok !== true) {
+        const error = new Error(payload && payload.error ? payload.error : "request failed");
+        error.status = response.status;
+        error.code = payload && payload.code ? payload.code : undefined;
+        throw error;
+      }
+      return payload;
+    }
+
+    function highlightText(text, query) {
+      const value = String(text || "");
+      const needle = String(query || "").trim();
+      if (needle === "") return value;
+      const lower = value.toLowerCase();
+      const lowerNeedle = needle.toLowerCase();
+      const parts = [];
+      let from = 0;
+      let at = -1;
+      while ((at = lower.indexOf(lowerNeedle, from)) !== -1) {
+        if (at > from) parts.push(value.slice(from, at));
+        parts.push(h("mark", { key: "mark-" + parts.length, className: "dsh-memory-mark" }, value.slice(at, at + needle.length)));
+        from = at + needle.length;
+      }
+      if (parts.length === 0) return value;
+      if (from < value.length) parts.push(value.slice(from));
+      return parts;
+    }
+
+    function RecallIcon() {
+      return h("svg", { viewBox: "0 0 36 36", width: 14, height: 14, fill: "none", className: "dsh-memory-trigger-icon", "aria-hidden": true, focusable: "false" },
+        h("path", { d: "M7 10.2c3.2-.9 6.4-.4 9.3 1.5v15.1c-2.9-1.9-6.1-2.4-9.3-1.5V10.2Zm22 0c-3.2-.9-6.4-.4-9.3 1.5v15.1c2.9-1.9 6.1-2.4 9.3-1.5V10.2Z", stroke: "currentColor", strokeWidth: 1.8, strokeLinejoin: "round" }),
+        h("circle", { cx: 25.1, cy: 25.1, r: 4.4, fill: "none", stroke: "currentColor", strokeWidth: 1.8 }),
+        h("path", { d: "m28.5 28.5 3.1 3.1", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" }),
+      );
+    }
+
+    function MemoryDock({ t, host, sessionId }) {
+      const [open, setOpen] = useState(false);
+      const [tab, setTab] = useState("memory");
+      const [query, setQuery] = useState("");
+      const [results, setResults] = useState(null);
+      const [searching, setSearching] = useState(false);
+      const [error, setError] = useState(null);
+      const [searchedQuery, setSearchedQuery] = useState("");
+      const [hasMore, setHasMore] = useState(false);
+      const [, setListTick] = useState(0);
+      const [memoryQuery, setMemoryQuery] = useState("");
+      const [memoryEntries, setMemoryEntries] = useState(null);
+      const [memoryStats, setMemoryStats] = useState(null);
+      const [memoryEpisodes, setMemoryEpisodes] = useState([]);
+      const [memoryIntegration, setMemoryIntegration] = useState(null);
+      const [exclusions, setExclusions] = useState({ sessions: [], pets: [] });
+      const [memoryLoading, setMemoryLoading] = useState(false);
+      const [memoryError, setMemoryError] = useState(null);
+      const [memoryNotice, setMemoryNotice] = useState(null);
+      const [memoryBusy, setMemoryBusy] = useState(false);
+      const [formOpen, setFormOpen] = useState(false);
+      const [editingId, setEditingId] = useState(null);
+      const [formText, setFormText] = useState("");
+      const [formKind, setFormKind] = useState("fact");
+      const [formScope, setFormScope] = useState("user");
+      const [formPinned, setFormPinned] = useState(false);
+      const [confirmForgetId, setConfirmForgetId] = useState(null);
+      const triggerRef = useRef(null);
+      const dialogRef = useRef(null);
+      const overlayRef = useRef(null);
+      const inputRef = useRef(null);
+      const wasOpenRef = useRef(false);
+      const abortRef = useRef(null);
+      const memoryAbortRef = useRef(null);
+      const titleId = "dsh-memory-title-" + String(useId()).replace(/[^a-zA-Z0-9_-]/g, "");
+
+      const closeDialog = () => {
+        if (abortRef.current) abortRef.current.abort();
+        abortRef.current = null;
+        if (memoryAbortRef.current) memoryAbortRef.current.abort();
+        memoryAbortRef.current = null;
+        setSearching(false);
+        setMemoryLoading(false);
+        setMemoryBusy(false);
+        setFormOpen(false);
+        setEditingId(null);
+        setConfirmForgetId(null);
+        setMemoryNotice(null);
+        setOpen(false);
+      };
+
+      useEffect(() => { return () => { if (abortRef.current) abortRef.current.abort(); if (memoryAbortRef.current) memoryAbortRef.current.abort(); }; }, []);
+      useEffect(() => {
+        if (!open) return undefined;
+        const sessions = serviceOf(host, "sessions");
+        if (!sessions || !sessions.list || typeof sessions.list.subscribe !== "function") return undefined;
+        return sessions.list.subscribe(() => setListTick(value => value + 1));
+      }, [open, host]);
+      useEffect(() => {
+        if (!open) return undefined;
+        const onKeyDown = (event) => {
+          if (event.key === "Escape") { event.preventDefault(); closeDialog(); return; }
+          if (event.key !== "Tab") return;
+          const root = dialogRef.current;
+          if (!root) return;
+          const items = Array.from(root.querySelectorAll("button:not([disabled]):not([tabindex='-1']), input:not([disabled]):not([tabindex='-1']), select:not([disabled]):not([tabindex='-1']), textarea:not([disabled]):not([tabindex='-1']), a[href]"));
+          if (items.length === 0) { event.preventDefault(); return; }
+          const first = items[0];
+          const last = items[items.length - 1];
+          const active = document.activeElement;
+          const outside = active === root || !root.contains(active);
+          if (event.shiftKey) {
+            if (active === first || outside) { event.preventDefault(); last.focus(); }
+          } else if (active === last || outside) {
+            event.preventDefault();
+            first.focus();
+          }
+        };
+        document.addEventListener("keydown", onKeyDown, true);
+        return () => document.removeEventListener("keydown", onKeyDown, true);
+      }, [open]);
+      useEffect(() => {
+        if (!open) return undefined;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        const overlay = overlayRef.current;
+        const siblings = overlay
+          ? Array.from(document.body.children).filter((element) => element !== overlay && !element.contains(overlay) && !["SCRIPT", "STYLE", "LINK"].includes(element.tagName))
+          : [];
+        const previousInert = siblings.map((element) => element.inert === true);
+        for (const element of siblings) element.inert = true;
+        return () => {
+          document.body.style.overflow = previousOverflow;
+          siblings.forEach((element, i) => { element.inert = previousInert[i]; });
+        };
+      }, [open]);
+      useEffect(() => {
+        if (open) {
+          wasOpenRef.current = true;
+          const input = inputRef.current;
+          if (input) input.focus();
+          else if (dialogRef.current) dialogRef.current.focus();
+        } else if (wasOpenRef.current) {
+          wasOpenRef.current = false;
+          if (triggerRef.current) triggerRef.current.focus();
+        }
+      }, [open]);
+
+      let listSnapshot = null;
+      const sessionsService = serviceOf(host, "sessions");
+      try { listSnapshot = sessionsService && sessionsService.list ? sessionsService.list.getSnapshot() : null; } catch { listSnapshot = null; }
+      const byId = listSnapshot && listSnapshot.byId ? listSnapshot.byId : {};
+      const isSubagent = (id) => { const row = byId[id]; return !!row && row.origin === "subagent"; };
+      const recent = [];
+      if (listSnapshot && Array.isArray(listSnapshot.ids)) {
+        for (const id of listSnapshot.ids) {
+          const row = byId[id];
+          if (row && !row.blank && row.origin !== "subagent") recent.push(row);
+        }
+        recent.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        recent.splice(6);
+      }
+      const visibleResults = Array.isArray(results) ? results.filter((item) => !isSubagent(item.sessionId)) : [];
+      const shownResults = visibleResults.slice(0, 30);
+      const moreResults = hasMore || visibleResults.length > shownResults.length;
+
+      const applyMemorySnapshot = (payload) => {
+        if (Array.isArray(payload.entries)) setMemoryEntries(payload.entries);
+        if (payload.stats) setMemoryStats(payload.stats);
+        if (Array.isArray(payload.episodes)) setMemoryEpisodes(payload.episodes);
+        if (payload.integration) setMemoryIntegration(payload.integration);
+        if (payload.exclusions) setExclusions(payload.exclusions);
+      };
+
+      const callMemoryApi = async (action, fields, signal) => {
+        return postJson("memory", Object.assign({ action }, fields || {}), signal);
+      };
+
+      const loadMemories = async (value) => {
+        const term = String(value === undefined ? memoryQuery : value).slice(0, 200);
+        if (memoryAbortRef.current) memoryAbortRef.current.abort();
+        const controller = new AbortController();
+        memoryAbortRef.current = controller;
+        setMemoryLoading(true);
+        setMemoryError(null);
+        try {
+          const payload = await callMemoryApi("list", { query: term }, controller.signal);
+          if (controller.signal.aborted) return;
+          applyMemorySnapshot(payload);
+        } catch (loadError) {
+          if (controller.signal.aborted) return;
+          setMemoryError(t("memory.loadFailed"));
+        } finally {
+          if (memoryAbortRef.current === controller) {
+            memoryAbortRef.current = null;
+            setMemoryLoading(false);
+          }
+        }
+      };
+
+      useEffect(() => {
+        if (!open || tab !== "memory") return undefined;
+        void loadMemories(memoryQuery);
+        return () => { if (memoryAbortRef.current) { memoryAbortRef.current.abort(); memoryAbortRef.current = null; } };
+      }, [open, tab]);
+
+      const runSearch = async (value) => {
+        const term = String(value === undefined ? query : value).trim();
+        if (term === "") {
+          setError(t("search.emptyQuery"));
+          setResults(null);
+          setSearchedQuery("");
+          setHasMore(false);
+          return;
+        }
+        if (abortRef.current) abortRef.current.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
+        setSearching(true);
+        setError(null);
+        setResults(null);
+        setSearchedQuery(term);
+        setHasMore(false);
+        try {
+          if (typeof fetch !== "function" || typeof document === "undefined") {
+            setError(t("search.unavailable"));
+            setResults([]);
+            return;
+          }
+          const response = await fetch(routeUrl("search"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query: term, limit: 30 }),
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
+          let payload = null;
+          try { payload = await response.json(); } catch { payload = null; }
+          if (!response.ok || !payload || payload.ok !== true) {
+            setError(t(response.status === 404 ? "search.unavailable" : "search.failed"));
+            setResults([]);
+            return;
+          }
+          setResults(Array.isArray(payload.items) ? payload.items : []);
+          setHasMore(!!payload.hasMore);
+        } catch (searchError) {
+          if (controller.signal.aborted) return;
+          setError(t("search.failed"));
+          setResults([]);
+        } finally {
+          if (abortRef.current === controller) {
+            abortRef.current = null;
+            setSearching(false);
+          }
+        }
+      };
+
+      const openSession = (sessionId) => {
+        const workspace = serviceOf(host, "uiWorkspace");
+        if (!workspace || typeof workspace.openSession !== "function") {
+          setMemoryError(t("open.unavailable"));
+          setError(t("open.unavailable"));
+          return;
+        }
+        try {
+          workspace.openSession(sessionId);
+          closeDialog();
+        } catch (openError) {
+          setMemoryError(t("open.unavailable"));
+          setError(t("open.unavailable"));
+        }
+      };
+
+      const openNewMemoryForm = () => {
+        setEditingId(null);
+        setFormText("");
+        setFormKind("fact");
+        setFormScope("user");
+        setFormPinned(false);
+        setFormOpen(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        setConfirmForgetId(null);
+      };
+      const beginEditMemory = (entry) => {
+        setEditingId(entry.id);
+        setFormText(entry.text);
+        setFormKind(entry.kind);
+        setFormScope(entry.scope);
+        setFormPinned(entry.pinned === true);
+        setFormOpen(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        setConfirmForgetId(null);
+      };
+      const cancelMemoryForm = () => { setFormOpen(false); setEditingId(null); setMemoryError(null); };
+
+      const saveMemoryForm = async () => {
+        const text = formText.trim();
+        if (text === "") { setMemoryError(t("memory.form.textRequired")); return; }
+        const scope = formScope.trim() || "user";
+        if (!/^(user|global|(?:pet|workspace):[^\s]{1,100})$/.test(scope)) { setMemoryError(t("memory.form.scopeInvalid")); return; }
+        if (memoryBusy) return;
+        const wasEditing = editingId !== null;
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          let payload;
+          if (wasEditing) {
+            payload = await callMemoryApi("update", { id: editingId, patch: { text, kind: formKind, scope, pinned: formPinned } });
+          } else {
+            payload = await callMemoryApi("remember", { text, kind: formKind, scope, pinned: formPinned });
+          }
+          applyMemorySnapshot(payload);
+          setFormOpen(false);
+          setEditingId(null);
+          setConfirmForgetId(null);
+          setMemoryNotice(t(wasEditing ? "memory.saved" : "memory.created"));
+        } catch (saveError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const updateMemory = async (id, patch, noticeKey) => {
+        if (memoryBusy) return;
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("update", { id, patch });
+          applyMemorySnapshot(payload);
+          setMemoryNotice(t(noticeKey || "memory.saved"));
+        } catch (updateError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const forgetMemory = async (id, skipConfirm) => {
+        if (memoryBusy) return;
+        if (!skipConfirm && confirmForgetId !== id) { setConfirmForgetId(id); setMemoryNotice(null); return; }
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("forget", { id });
+          applyMemorySnapshot(payload);
+          setConfirmForgetId(null);
+          setEditingId(current => current === id ? null : current);
+          setMemoryNotice(t("memory.forgotten"));
+        } catch (forgetError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const forgetEpisode = async (id) => {
+        if (memoryBusy) return;
+        if (confirmForgetId !== id) { setConfirmForgetId(id); setMemoryNotice(null); return; }
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("forgetEpisode", { id });
+          applyMemorySnapshot(payload);
+          setConfirmForgetId(null);
+          setMemoryNotice(t("memory.episodeForgotten"));
+        } catch (forgetError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const setScopeExclusion = async (kind, id, excluded) => {
+        if (memoryBusy || typeof id !== "string" || id === "") return;
+        setMemoryBusy(true);
+        setMemoryError(null);
+        setMemoryNotice(null);
+        try {
+          const payload = await callMemoryApi("setExclusion", { kind, id, excluded });
+          applyMemorySnapshot(payload);
+          const noticeKey = kind === "session"
+            ? (excluded ? "memory.sessionExcludedNotice" : "memory.sessionIncludedNotice")
+            : (excluded ? "memory.petExcludedNotice" : "memory.petIncludedNotice");
+          setMemoryNotice(t(noticeKey));
+          setConfirmForgetId(null);
+        } catch (scopeError) {
+          setMemoryError(t("memory.actionError"));
+        } finally {
+          setMemoryBusy(false);
+        }
+      };
+
+      const titleOf = (row) => (row && (row.displayTitle || row.title)) || t("result.fallbackTitle");
+      const sourceText = (entry) => {
+        const source = Array.isArray(entry.sources) ? entry.sources[0] : null;
+        if (!source) return "";
+        if (source.sessionId) return t("memory.sources.session", { id: shortenText(source.sessionId, 14) });
+        if (source.petId) return t("memory.sources.pet", { pet: source.petId });
+        if (source.note) return source.note;
+        return t("memory.sources.manual");
+      };
+      const sourceSessionOf = (entry) => {
+        if (!Array.isArray(entry.sources)) return "";
+        const found = entry.sources.find((item) => item && typeof item.sessionId === "string" && item.sessionId !== "");
+        return found ? found.sessionId : "";
+      };
+      const kindText = (kind) => t("memory.kind." + kind);
+      const scopeText = (scope) => scope === "user" ? t("memory.scope.user") : scope;
+
+      const allMemories = Array.isArray(memoryEntries) ? memoryEntries.filter((entry) => entry.status !== "archived") : [];
+      const candidateMemories = allMemories.filter((entry) => entry.status === "candidate");
+      const activeMemories = allMemories.filter((entry) => entry.status === "active");
+      const statValues = memoryStats || { active: activeMemories.length, candidate: candidateMemories.length, pinned: activeMemories.filter((entry) => entry.pinned).length };
+      const currentSessionId = typeof sessionId === "string" ? sessionId : "";
+      const exclusionSessions = Array.isArray(exclusions.sessions) ? exclusions.sessions : [];
+      const exclusionPets = Array.isArray(exclusions.pets) ? exclusions.pets : [];
+      const currentSessionExcluded = currentSessionId !== "" && exclusionSessions.includes(currentSessionId);
+      const currentSessionLabel = currentSessionId === "" ? t("memory.scope.currentUnknown") : (byId[currentSessionId] ? titleOf(byId[currentSessionId]) : shortenText(currentSessionId, 22));
+      const excludedSessionRows = exclusionSessions.map((id) => ({ id, title: byId[id] ? titleOf(byId[id]) : shortenText(id, 22) }));
+      const petSet = new Set(exclusionPets);
+      for (const episode of memoryEpisodes) if (episode && typeof episode.petId === "string" && episode.petId !== "") petSet.add(episode.petId);
+      for (const entry of allMemories) {
+        if (typeof entry.scope === "string" && entry.scope.startsWith("pet:")) { const petId = entry.scope.slice(4); if (petId !== "") petSet.add(petId); }
+        for (const source of Array.isArray(entry.sources) ? entry.sources : []) {
+          if (source && typeof source.petId === "string" && source.petId !== "") petSet.add(source.petId);
+        }
+      }
+      const knownPetIds = [...petSet];
+      const hiddenCount = Number(statValues.hiddenByExclusion) || 0;
+      const statsText = t("memory.stats", { active: statValues.active || 0, candidate: statValues.candidate || 0, pinned: statValues.pinned || 0 })
+        + (hiddenCount > 0 ? " · " + t("memory.hiddenCount", { count: hiddenCount }) : "");
+
+      let rawBody = null;
+      if (searching) {
+        rawBody = h("p", { className: "dsh-memory-status", role: "status", "aria-live": "polite" }, t("search.searching"));
+      } else if (error) {
+        rawBody = h("p", { className: "dsh-memory-status is-error", role: "status", "aria-live": "polite" }, error);
+      } else if (results !== null) {
+        if (visibleResults.length === 0) {
+          rawBody = h("p", { className: "dsh-memory-status", role: "status", "aria-live": "polite" }, t("search.empty"));
+        } else {
+          rawBody = h("div", { className: "dsh-memory-results" },
+            h("p", { className: "dsh-memory-section-title", role: "status", "aria-live": "polite" }, t("search.found", { count: visibleResults.length })),
+            h("ul", { className: "dsh-memory-results" },
+              shownResults.map((item, index) => {
+                const row = byId[item.sessionId];
+                const title = (row && (row.displayTitle || row.title)) || item.title || t("result.fallbackTitle");
+                const when = item.time || (row && row.updatedAt);
+                return h("li", { key: item.sessionId + ":" + index },
+                  h("button", {
+                    type: "button",
+                    className: "dsh-memory-result",
+                    "aria-label": t("result.open", { title }),
+                    onClick: () => openSession(item.sessionId),
+                  },
+                    h("span", { className: "dsh-memory-result-head" },
+                      h("span", { className: "dsh-memory-result-title" }, title),
+                      h("span", { className: "dsh-memory-result-when" }, formatWhen(when)),
+                    ),
+                    h("p", { className: "dsh-memory-snippet" }, item.snippet ? highlightText(item.snippet, searchedQuery) : t("result.noSnippet")),
+                  ),
+                );
+              }),
+            ),
+            moreResults ? h("p", { className: "dsh-memory-foot" }, t("search.more")) : null,
+          );
+        }
+      } else {
+        rawBody = h("div", null,
+          h("p", { className: "dsh-memory-section-title" }, t("recent.title")),
+          recent.length === 0
+            ? h("p", { className: "dsh-memory-status" }, t("recent.empty"))
+            : h("ul", { className: "dsh-memory-results" },
+                recent.map((row) => {
+                  const title = titleOf(row);
+                  return h("li", { key: row.id },
+                    h("button", {
+                      type: "button",
+                      className: "dsh-memory-result",
+                      "aria-label": t("result.open", { title }),
+                      onClick: () => openSession(row.id),
+                    },
+                      h("span", { className: "dsh-memory-result-head" },
+                        h("span", { className: "dsh-memory-result-title" }, title),
+                        h("span", { className: "dsh-memory-result-when" }, formatWhen(row.updatedAt)),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+        );
+      }
+
+      const renderMemoryCard = (entry) => {
+        const candidate = entry.status === "candidate";
+        const source = sourceText(entry);
+        const sourceSession = sourceSessionOf(entry);
+        const forgetLabel = confirmForgetId === entry.id ? t("memory.confirmForget") : t("memory.forget");
+        const cardActions = [];
+        if (candidate) {
+          cardActions.push(h("button", { key: "confirm", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => updateMemory(entry.id, { status: "active" }, "memory.confirmed") }, t("memory.confirm")));
+          cardActions.push(h("button", { key: "edit", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => beginEditMemory(entry) }, t("memory.edit")));
+          cardActions.push(h("button", { key: "ignore", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => forgetMemory(entry.id, true) }, t("memory.ignore")));
+        } else {
+          cardActions.push(h("button", { key: "pin", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => updateMemory(entry.id, { pinned: !(entry.pinned === true) }, "memory.saved") }, entry.pinned ? t("memory.unpin") : t("memory.pin")));
+          cardActions.push(h("button", { key: "edit", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => beginEditMemory(entry) }, t("memory.edit")));
+          cardActions.push(h("button", { key: "forget", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => forgetMemory(entry.id) }, forgetLabel));
+          if (sourceSession !== "") cardActions.push(h("button", { key: "source", type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => openSession(sourceSession) }, t("memory.sourceOpen")));
+        }
+        return h("li", { key: entry.id, className: "dsh-memory-card" + (candidate ? " is-candidate" : "") },
+          h("div", { className: "dsh-memory-card-head" },
+            h("span", { className: "dsh-memory-chip" }, kindText(entry.kind)),
+            h("span", { className: "dsh-memory-chip" }, scopeText(entry.scope)),
+            entry.pinned ? h("span", { className: "dsh-memory-chip" }, t("memory.pinnedTag")) : null,
+            h("span", { className: "dsh-memory-result-when" }, formatWhen(entry.updatedAt)),
+          ),
+          h("p", { className: "dsh-memory-card-text" }, entry.text),
+          source === "" ? null : h("p", { className: "dsh-memory-source" }, source),
+          h("div", { className: "dsh-memory-actions" }, cardActions),
+        );
+      };
+
+      let memoryBody = null;
+      if (memoryError) {
+        memoryBody = h("p", { className: "dsh-memory-status is-error", role: "status", "aria-live": "polite" }, memoryError);
+      } else if (memoryEntries === null) {
+        memoryBody = h("p", { className: "dsh-memory-status", role: "status", "aria-live": "polite" }, t("memory.loading"));
+      } else if (allMemories.length === 0) {
+        const emptyText = memoryQuery.trim() === "" && hiddenCount > 0
+          ? t("memory.emptyHidden", { count: hiddenCount })
+          : t(memoryQuery.trim() === "" ? "memory.empty" : "memory.searchEmpty");
+        memoryBody = h("p", { className: "dsh-memory-status", role: "status", "aria-live": "polite" }, emptyText);
+      } else {
+        const sections = [];
+        if (candidateMemories.length > 0) {
+          sections.push(h("div", { key: "candidates" },
+            h("h3", { className: "dsh-memory-section-title" }, t("memory.section.candidates", { count: candidateMemories.length })),
+            h("ul", { className: "dsh-memory-results" }, candidateMemories.map(renderMemoryCard)),
+          ));
+        }
+        if (activeMemories.length > 0) {
+          sections.push(h("div", { key: "active" },
+            h("h3", { className: "dsh-memory-section-title" }, t("memory.section.active", { count: activeMemories.length })),
+            h("ul", { className: "dsh-memory-results" }, activeMemories.map(renderMemoryCard)),
+          ));
+        }
+        if (sections.length === 0) {
+          sections.push(h("p", { key: "none", className: "dsh-memory-status" }, t("memory.searchEmpty")));
+        }
+        memoryBody = h("div", { className: "dsh-memory-stack" }, sections);
+      }
+
+      if (memoryEpisodes.length > 0 && memoryEntries !== null) {
+        memoryBody = h(React.Fragment, null,
+          memoryBody,
+          h("details", { className: "dsh-memory-episodes" },
+            h("summary", null, t("memory.section.episodes", { count: memoryEpisodes.length })),
+            memoryEpisodes.map((episode) => h("div", { key: episode.id, className: "dsh-memory-episode" },
+              h("p", { className: "dsh-memory-result-when" }, formatWhen(episode.ts) + " · " + episode.petId),
+              h("p", { className: "dsh-memory-episode-text" }, t("memory.episode.user", { text: shortenText(episode.userText, 360) })),
+              h("p", { className: "dsh-memory-episode-text" }, t("memory.episode.pet", { text: shortenText(episode.replyText, 360) })),
+              h("div", { className: "dsh-memory-actions" },
+                h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => forgetEpisode(episode.id) },
+                  confirmForgetId === episode.id ? t("memory.confirmForgetEpisode") : t("memory.forgetEpisode"))),
+            )),
+          ),
+        );
+      }
+
+      const trigger = h("button", {
+        ref: triggerRef,
+        type: "button",
+        className: "dsh-memory-trigger",
+        onClick: () => setOpen(true),
+        "aria-haspopup": "dialog",
+        "aria-expanded": open ? "true" : "false",
+        title: t("dock.tooltip"),
+      },
+        h(RecallIcon),
+        h("span", null, t("dock.label")),
+      );
+
+      const searchForm = h("form", {
+        className: "dsh-memory-search",
+        onSubmit: (event) => {
+          event.preventDefault();
+          if (tab === "memory") void loadMemories(memoryQuery);
+          else void runSearch();
+        },
+      },
+        h("input", {
+          ref: inputRef,
+          className: "dsh-memory-input",
+          type: "text",
+          value: tab === "memory" ? memoryQuery : query,
+          onChange: (event) => {
+            if (tab === "memory") { setMemoryQuery(event.target.value); if (memoryError) setMemoryError(null); }
+            else { setQuery(event.target.value); if (error) setError(null); }
+          },
+          placeholder: tab === "memory" ? t("memory.searchPlaceholder") : t("search.placeholder"),
+          "aria-label": tab === "memory" ? t("memory.searchLabel") : t("search.label"),
+          autoComplete: "off",
+          spellCheck: false,
+          maxLength: 200,
+        }),
+        h("button", {
+          type: "submit",
+          className: "dsh-memory-search-btn",
+          disabled: tab === "memory" ? memoryLoading : searching || query.trim() === "",
+        }, tab === "memory" ? (memoryLoading ? t("search.searching") : t("search.button")) : (searching ? t("search.searching") : t("search.button"))),
+      );
+
+      const memoryForm = formOpen ? h("div", { className: "dsh-memory-memform" },
+        h("p", { className: "dsh-memory-form-title" }, t(editingId ? "memory.form.titleEdit" : "memory.form.titleNew")),
+        h("textarea", {
+          className: "dsh-memory-textarea",
+          value: formText,
+          onChange: (event) => setFormText(event.target.value),
+          placeholder: t("memory.form.textPlaceholder"),
+          "aria-label": t("memory.form.textLabel"),
+          maxLength: 2000,
+          rows: 3,
+        }),
+        h("div", { className: "dsh-memory-form-row" },
+          h("label", { className: "dsh-memory-check" },
+            t("memory.form.kindLabel"),
+            h("select", {
+              className: "dsh-memory-select",
+              value: formKind,
+              onChange: (event) => setFormKind(event.target.value),
+              "aria-label": t("memory.form.kindLabel"),
+            }, ["fact", "preference", "relation", "event", "promise", "note"].map((kind) => h("option", { key: kind, value: kind }, kindText(kind)))),
+          ),
+          h("input", {
+            className: "dsh-memory-form-input",
+            type: "text",
+            value: formScope,
+            onChange: (event) => setFormScope(event.target.value),
+            placeholder: t("memory.form.scopePlaceholder"),
+            "aria-label": t("memory.form.scopeLabel"),
+            autoComplete: "off",
+            spellCheck: false,
+            maxLength: 100,
+          }),
+        ),
+        h("label", { className: "dsh-memory-check" },
+          h("input", { type: "checkbox", checked: formPinned, onChange: (event) => setFormPinned(event.target.checked) }),
+          t("memory.form.pinnedLabel"),
+        ),
+        h("div", { className: "dsh-memory-actions" },
+          h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => void saveMemoryForm() }, t("memory.save")),
+          h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: cancelMemoryForm }, t("memory.cancel")),
+        ),
+      ) : null;
+
+      let memoryScopePanel = null;
+      if (currentSessionId !== "" || excludedSessionRows.length > 0 || knownPetIds.length > 0) {
+        memoryScopePanel = h("section", { className: "dsh-memory-scope", "aria-label": t("memory.scope.title") },
+          h("p", { className: "dsh-memory-form-title" }, t("memory.scope.title")),
+          currentSessionId !== "" ? h(React.Fragment, null,
+            h("div", { className: "dsh-memory-scope-row" },
+              h("span", { className: "dsh-memory-scope-text" }, t("memory.scope.current", { title: currentSessionLabel })),
+              h("span", { className: "dsh-memory-chip" }, currentSessionExcluded ? t("memory.scope.excluded") : t("memory.scope.included")),
+              h("button", {
+                type: "button",
+                className: "dsh-memory-small-btn",
+                disabled: memoryBusy,
+                onClick: () => void setScopeExclusion("session", currentSessionId, !currentSessionExcluded),
+              }, currentSessionExcluded ? t("memory.includeSession") : t("memory.excludeSession")),
+            ),
+            h("p", { className: "dsh-memory-scope-note" }, t("memory.scope.hint")),
+          ) : null,
+          excludedSessionRows.length > 0 ? h("details", { className: "dsh-memory-excluded" },
+            h("summary", null, t("memory.excludedSessions", { count: excludedSessionRows.length })),
+            excludedSessionRows.map((item) => h("div", { key: item.id, className: "dsh-memory-excluded-row" },
+              h("span", { className: "dsh-memory-scope-text" }, item.title),
+              h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: () => void setScopeExclusion("session", item.id, false) }, t("memory.includeSession")),
+            )),
+          ) : null,
+          knownPetIds.length > 0 ? h("div", { className: "dsh-memory-pets" },
+            h("p", { className: "dsh-memory-section-title" }, t("memory.scope.petsTitle")),
+            knownPetIds.map((petId) => {
+              const petExcluded = exclusionPets.includes(petId);
+              return h("div", { key: petId, className: "dsh-memory-scope-row" },
+                h("span", { className: "dsh-memory-scope-text" }, t("memory.scope.pet", { pet: petId })),
+                h("span", { className: "dsh-memory-chip" }, petExcluded ? t("memory.scope.excluded") : t("memory.scope.included")),
+                h("button", {
+                  type: "button",
+                  className: "dsh-memory-small-btn",
+                  disabled: memoryBusy,
+                  onClick: () => void setScopeExclusion("pet", petId, !petExcluded),
+                }, petExcluded ? t("memory.resumePet") : t("memory.pausePet")),
+              );
+            }),
+            h("p", { className: "dsh-memory-scope-note" }, t("memory.scope.petHint")),
+          ) : null,
+        );
+      }
+
+      const memoryPanel = h(React.Fragment, null,
+        h("div", { className: "dsh-memory-toolbar" },
+          h("p", { className: "dsh-memory-stats", role: "status", "aria-live": "polite" }, statsText),
+          h("button", { type: "button", className: "dsh-memory-small-btn", disabled: memoryBusy, onClick: openNewMemoryForm }, t("memory.add")),
+        ),
+        memoryNotice ? h("p", { className: "dsh-memory-notice", role: "status" }, memoryNotice) : null,
+        memoryScopePanel,
+        memoryForm,
+        memoryBody,
+        memoryIntegration ? h("p", { className: "dsh-memory-foot" },
+          memoryIntegration.petProviderRegistered ? t("memory.integration.on") : t("memory.integration.off"),
+          memoryIntegration.error ? " · " + t("memory.integration.error", { error: memoryIntegration.error }) : "",
+        ) : null,
+      );
+
+      const dialog = open && typeof document !== "undefined" ? ReactDOM.createPortal(
+        h("div", {
+          className: "dsh-memory-overlay",
+          ref: overlayRef,
+          onMouseDown: (event) => { if (event.target === event.currentTarget) closeDialog(); },
+        },
+          h("section", {
+            className: "dsh-memory-dialog",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": titleId,
+            tabIndex: -1,
+            ref: dialogRef,
+          },
+            h("div", { className: "dsh-memory-head" },
+              h("div", null,
+                h("h2", { id: titleId, className: "dsh-memory-title" }, t("panel.title")),
+                h("p", { className: "dsh-memory-sub" }, t("panel.subtitle")),
+              ),
+              h("button", { type: "button", className: "dsh-memory-close", onClick: closeDialog, "aria-label": t("action.close"), title: t("action.close") }, "×"),
+            ),
+            h("div", { className: "dsh-memory-tabs", role: "tablist", "aria-label": t("tabs.label") },
+              h("button", { type: "button", role: "tab", "aria-selected": tab === "memory" ? "true" : "false", className: "dsh-memory-tab" + (tab === "memory" ? " is-active" : ""), onClick: () => setTab("memory") }, t("tabs.memory")),
+              h("button", { type: "button", role: "tab", "aria-selected": tab === "raw" ? "true" : "false", className: "dsh-memory-tab" + (tab === "raw" ? " is-active" : ""), onClick: () => setTab("raw") }, t("tabs.raw")),
+            ),
+            searchForm,
+            h("p", { className: "dsh-memory-hint" }, t(tab === "memory" ? "memory.hint" : "search.hint")),
+            tab === "memory" ? memoryPanel : rawBody,
+            h("span", { className: "dsh-memory-sr-only", role: "status", "aria-live": "polite" }, tab === "raw" ? (searching ? t("search.searching") : results !== null ? t("search.found", { count: visibleResults.length }) : "") : ""),
+          ),
+        ),
+        document.body,
+      ) : null;
+
+      return h(React.Fragment, null,
+        h("style", { dangerouslySetInnerHTML: { __html: STYLES } }),
+        trigger,
+        dialog,
+      );
+    }
+
+    return {
+      inject: ["slots", "locale"],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, DICT), "memory-book: dictionaries");
+        const BoundMemoryDock = (props) => h(MemoryDock, Object.assign({ host: ctx }, props));
+        ctx.slots.inject("conversation.composer.dock", () => ctx.slots.register({
+          name: "conversation.composer.dock",
+          id: "memory-book",
+          order: 30,
+          locale: NS,
+        }, BoundMemoryDock));
+      },
+    };
+  },
+});

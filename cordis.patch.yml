@@ -1,0 +1,4 @@
+# Memory Book — inserted by the bundle patch.
+- insert:
+    - id: memory-book
+      name: '@local/dsh-memory-book'
