@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "3.5.0",
-  "description": "A local-first memory control plane for DSH: curated long-term memories, unified search, workbench/consolidation review, redaction/lifecycle, Memory Hub policies, a separate affect partition with owner-scoped tools, provenance/history/preview, split affect storage, per-owner write rate limiting and affectPolicies, configurable audit-history clearing, and an optional dsh-pet bridge with read-only persona profiles and manual memory/persona affect writes.",
+  "version": "3.6.0",
+  "description": "A local-first memory control plane for DSH: curated long-term memories, unified search, workbench/consolidation review, redaction/lifecycle, Memory Hub policies, a separate affect partition with owner-scoped tools, provenance/history/preview, split affect storage, write limits/policies, cross-process locking and cached search, and an optional dsh-pet bridge with read-only persona profiles and manual memory/persona affect writes.",
   "type": "module",
   "icon": "./icon.svg",
   "exports": {
@@ -30,7 +30,8 @@
     "PRIVACY.md",
     "LICENSE",
     "icon.svg",
-    "docs/*.md"
+    "docs/*.md",
+    "scripts/*.mjs"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.4"
@@ -60,7 +61,9 @@
     "recall"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "check": "node --check index.js && node --check client.js && node --check memory-core.js && node --check memory-provider.js && node --check memory-hub.js && node --check memory-affect.js && node --check memory-sources.js && node --check memory-hybrid.js && node --check dsh-pet-profile.js && node --check scripts/benchmark.mjs",
+    "bench": "node scripts/benchmark.mjs"
   },
   "repository": {
     "type": "git",

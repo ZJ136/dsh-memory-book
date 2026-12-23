@@ -2,9 +2,11 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 3.5.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 3.6.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
+
+[![CI](https://github.com/ZJ136/dsh-memory-book/actions/workflows/ci.yml/badge.svg)](https://github.com/ZJ136/dsh-memory-book/actions/workflows/ci.yml)
 
 ## 功能
 
@@ -12,10 +14,10 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **候选确认**：dsh-pet 中像「我喜欢猫」这样的陈述先进入「待确认」，确认前不参与召回；可以确认、编辑、忽略，或批量确认/忽略。
 - **宠物对话片段**：保存 dsh-pet 的问答回合，支持按宠物检索、单独忘记（同样进入回收站）；默认最多 1000 条。
 - **记忆范围控制**：把当前会话排除出长期记忆；管理已排除的会话并随时重新纳入；用常驻总开关或按宠物暂停/恢复 dsh-pet 记忆。
-- **备份与迁移**：界面可导出 JSON、合并导入；每次导入/替换前自动保存快照；也可通过服务 API 完整导出或替换。
+- **备份与迁移**：界面可导出 JSON、合并导入；每次导入/替换前自动保存快照；3.6 起旧格式迁移与清空 affect/历史前也会自动保存快照；也可通过服务 API 完整导出或替换。
 - **可解释召回**：召回结果带分数与命中原因（精确短语、匹配词、置顶、重要性、时间），并支持可配置的召回预算。
 - **统一搜索**：一个「搜索」标签页联合搜索长期记忆、会话原文、当前工作区文本文件、当前会话 Timeline 任务树和宠物片段；结果保留来源标签、路径/行号、时间与可用性，可打开来源会话；不写入任何来源。
-- **运行优化**：健康检查懒加载并短缓存、只计算一次 stats；统一检索五源并发；工作区/Timeline 短 TTL 缓存；`memory_search`、`memory_recall` 与旧 raw `/search` 路由也遵守 Memory Hub 读取策略。
+- **运行优化**：健康检查懒加载并短缓存、只计算一次 stats；统一检索五源并发；工作区/Timeline 短 TTL 缓存；`memory_search`、`memory_recall` 与旧 raw `/search` 路由也遵守 Memory Hub 读取策略；3.6 缓存每条记忆的搜索文本并复用查询归一化。
 - **证据与溯源**：记忆可带脱敏、去重的 `evidence`（会话/事件、工作区路径/行号、Timeline 任务、片段、外部来源、记忆引用）；卡片可展开查看，`memory_provenance` / `provenance` action 返回解析结果；整合候选继承原证据并引用原记忆。
 - **待处理工作台**：长期记忆页显示「待处理工作台（N）」，汇总待确认候选、潜在冲突、过期回收站和陈旧未归档记忆，可刷新、查看冲突、清理过期回收站或归档陈旧记忆。
 - **搜索存为候选**：统一搜索每条结果可「存为候选」；保存的是待确认候选，包含来源片段和证据，重复保存会去重合并，不会自动生效。
@@ -33,7 +35,8 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **dsh-pet 人格与手动桥接（3.2）**：只读读取 dsh-pet 用户配置里的宠物名和人格正文（实例级 `whisperPrompt` 优先，否则条目级），在情感分区展示只读人格卡；新增 `petProfiles` 与 `markPetAffect` action 及情感分区手动表单，让用户为宠物选择目标记忆并写入 `pet:<petId>` affect。原生宠物主动写入仍要等 dsh-pet 侧钩子。
 - **情感来源、筛选与人格目标（3.3）**：affect 记录增加 `createdBy` / `updatedBy` / `revision`，分别来自 Agent 工具、Host API 或手动表单；情感分区可按 owner 筛选、显示来源/修订徽章，并在 dsh-pet 人格卡显示当前 affect 注入开关与预算。手动宠物表单可用于记忆或宠物自己的 persona 目标；provider 可把 owner 匹配的 persona-target affect 作为独立情感块注入（即使本轮没有召回事实记忆）。
 - **审计、预览与默认人格（3.4）**：affect 增加 append-only `affectHistory`（最近 500 条事件，不记录备注正文），情感分区显示最近变更；可只读预览宠物将看到的事实/情感块；手动表单可编辑已有 pet affect；dsh-pet 人格读取补上包内默认人格回落（实例 > 条目 > 默认 > 未设置）。
-- **存储拆分、限流与历史清理（3.5）**：affect/affectHistory 写入独立的同目录 `<store>-affect.json`（主文件不再含 affect，旧合并 store 首次加载自动迁移并写回）；每 owner 每分钟写入限流，`affectPolicies` 可按 default/preset/session 限制 affect 工具读写；`maxAffectHistory` 可配置，并提供两段式「清空变更历史」。
+- **存储拆分、限流与历史清理（3.5）**：affect/affectHistory 写入独立的同目录 `<store>-affect.json`（主文件不再含 affect；旧合并 store 只读仍正常，首次写入前先保存 `pre-migration` 快照再迁移写回）；每 owner 每分钟写入限流，`affectPolicies` 可按 default/preset/session 限制 affect 工具读写；`maxAffectHistory` 可配置，并提供两段式「清空变更历史」。
+- **并发安全、恢复快照与性能（3.6）**：同一 store 可由多个 DSH 实例共享；写操作使用跨进程锁文件、心跳与过期锁回收，写前检测磁盘签名变化并重新加载，避免后写覆盖先写；读操作不加锁但刷新外部变更。迁移、清空 affect、清空历史、导入前自动保存快照；损坏的 affect 文件单独备份不影响记忆。词法搜索缓存每条记忆的搜索文本并复用查询归一化，4000 条合成数据上 list/recall 延迟约降为原来的 1/3–1/4。新增 GitHub Actions CI 与 tag 自动 GitHub Release。
 - **dsh-pet provider**：注册 id 为 `memory-book`、名称为「回忆册长期记忆」的可选 provider。
 - **纯本地**：无网络请求、无遥测；默认存储为 `$DSH_HOME/memory-book/memories.json`。
 
@@ -128,7 +131,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - `restore(id)` 恢复条目或片段；若已有同作用域同文本的 active/candidate 记忆，会合并来源与标签；已存在的片段会去重。恢复后从 trash 移除。
 - `purgeTrash({ expiredOnly: true })` 只清理过期项，`purgeTrash({ all: true })` 清空回收站。到期不会自动删除，需显式清理。
 - `exportData({ includeTrash? })` 返回格式 `memory-book-export`；`importData(payload, { mode: "merge" | "replace" })` 会先校验并保存快照。导入合并按 id、作用域+文本和 `petId+ts` 去重，来源反馈计数相加；替换 entries/episodes/exclusions/sourceFeedback/affect，保留本地回收站。affect 单独导入，替换时恢复、合并时只补充不重复的记录。
-- 快照写到 store 同目录的 `<store>-snapshots/`，保留最近 20 个；每次导入（除非 `snapshot:false`）也会创建快照。
+- 快照写到 store 同目录的 `<store>-snapshots/`，保留最近 20 个；每次导入（除非 `snapshot:false`）也会创建快照。3.6 起旧合并 store 的首次写入迁移、`clearAffect` 与 `clearAffectHistory` 也会先自动保存快照，并在返回值中给出 `snapshotPath`；无变化的清空不创建快照。快照包含完整状态（entries/episodes/trash/affect/affectHistory）。
 - store 顶层 `sourceFeedback` 是按来源聚合的 `{ helpful, notHelpful, lastAt }` 本地计数（最多 64 个来源，计数上限 1000）。导出会包含它，导入按替换或合并处理；有帮助/没帮助反馈不写回原始来源。
 
 ### 情感分区（affect，与记忆隔离）
@@ -144,7 +147,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 ### 写入与恢复
 
-写入是串行队列 + 临时文件原子替换。若 JSON 解析失败，损坏文件会被改名为 `.corrupt-<时间>` 备份，然后用空状态继续，不覆盖原文件。
+写入是进程内串行队列 + 临时文件原子替换。需要写入的操作会在跨进程锁文件 `<store>.lock` 上排队：持锁期间用心跳更新锁时间，默认等待 15 秒仍拿不到锁时抛 `STORE_BUSY`；心跳停止超过 30 秒视为崩溃残留并回收。只读操作不加锁，但会比对内存/磁盘签名并重新加载外部写入。若 JSON 解析失败，损坏文件会被改名为 `.corrupt-<时间>` 备份，然后用空状态继续，不覆盖原文件。
 
 ## 共享服务
 
@@ -219,6 +222,8 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 - `maxAffectPerOwner`：每个 owner 的未过期 affect 标记上限，默认 200（1–1000）；更新已有记录不占新额度，全局仍最多 1000 条。
 - `maxAffectWritesPerMinute`：每 owner 每分钟成功 affect 写入上限，默认 60（0 关闭）；超限返回 `AFFECT_RATE_LIMIT`，进程内滚动窗口。
 - `maxAffectHistory`：affect 审计事件上限，默认 500（0 关闭记录，最大 5000）；生效于写入、加载和导入合并。
+- `lockTimeoutMs`：等待跨进程 store 锁的最长时间，默认 15000（0–120000）；超时返回 `STORE_BUSY`。
+- `lockStaleMs`：锁心跳超过该时长未更新才视为崩溃残留，默认 30000（1000–600000）；持锁期间会按 1/3 该时长更新心跳。
 - `affectPolicies`：`default` / `preset:<name>` / `session:<id>` 的 `{ read, write, enabled }` 策略，合并顺序与 `agentPolicies` 相同；示例：`{ default: { read: true, write: true }, "preset:restricted": { read: false, write: false }, "session:<id>": { write: false } }`。只作用于 affect 智能体工具。
 - `agentPolicies`：`default` / `preset:<name>` / `session:<id>` 的 `{ sources, maxResults, enabled }` 读取策略，合并顺序为 default → preset → session。示例：`{ default: { sources: ["memory","session","workspace","timeline","custom"], maxResults: 20 }, "preset:restricted": { sources: ["memory"], maxResults: 8 }, "session:<id>": { enabled: false } }`。
 - `dshPetDataDir`：可选覆盖 dsh-pet 用户数据目录；默认使用 `DSH_PET_DATA_DIR`，否则 `$DSH_HOME/dsh-pet`。人格卡只读该目录下的 `main-config.jsonc` / `main-config.json` 与 `pet/*-config.jsonc`。
@@ -231,7 +236,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供了 `npm test` 别名，需本机有 npm）。57 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出、整合退休 affect 回归、memoryAffect owner/session 隔离与工具、active 配额与过期清理、dsh-pet 只读 affect（默认关闭/独立预算/仅已召回记忆/暂停拦截）、dsh-pet 人格只读解析（含默认人格回落）、手动写入 action、affect 来源/修订与完整变更历史、persona 目标注入、只读注入预览与注入状态、独立文件存储与旧 store 迁移、写入限流、affectPolicies 工具策略、历史上限与清空。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供 `npm test`、`npm run check`、`npm run bench`）。62 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出、整合退休 affect 回归、memoryAffect owner/session 隔离与工具、active 配额与过期清理、dsh-pet 只读 affect（默认关闭/独立预算/仅已召回记忆/暂停拦截）、dsh-pet 人格只读解析（含默认人格回落）、手动写入 action、affect 来源/修订与完整变更历史、persona 目标注入、只读注入预览与注入状态、独立文件存储与旧 store 迁移、写入限流、affectPolicies 工具策略、历史上限与清空、双 core 并发写入与读刷新、锁超时/过期锁恢复、迁移与清空前的快照、损坏 affect 文件恢复、搜索文本缓存失效。
 
 发布前的实际验证（本机 DSH 桌面版）：
 
@@ -264,6 +269,8 @@ node --test
 - 3.4 UI：实机 F5 打开情感分区，显示「最近变更（2）」「预览宠物将看到的内容」入口；pet 标记显示「来源：手动 · 修订 2」与「编辑标记」，点击后手动表单回填了标签和备注。测试数据随后清理：stats=0、affect=0、affectHistory=0、trash=0。
 - 3.5 测试：57 个测试全部通过（新增独立 affect 文件/legacy 迁移、滚动写入限流、历史容量与清空、Host clearAffectHistory、affectPolicies preset/session 合并）。
 - 3.5 实机：F5 重载后旧 store 正常显示 pet 标记与「最近变更（2）」；实机写入后主 `memories.json` 不再含 `affect`/`affectHistory`，数据写入 `memories-affect.json`，重载记录和修订仍可见；清理后两文件均为空。
+- 3.6 测试：62 个测试全部通过（新增双 core 并发写入不丢失、跨实例读刷新、锁超时与过期锁恢复、迁移/清空历史/清空 affect 前快照、损坏 affect 文件备份与重建、搜索文本缓存更新后失效）。
+- 3.6 性能：同一台机器 4000 条合成记忆，优化前 list 3.631 ms / recall 7.876 ms 每次，优化后多次运行 list 约 1.0–1.2 ms / recall 约 2.6–2.8 ms 每次（约 3×；这是本地合成基准，随机器与数据而变）。跨进程锁与读时签名检查包含在优化后结果中。复现：`npm run bench`。
 - 此前还验证过真实 dsh-pet 对话的 provider 注册、capture、后续回合 recall；验证数据已删除。
 
 未承诺：内置嵌入模型/向量数据库（只提供可选接口）、自动裁决冲突（只给候选供审阅）、端到端加密、云同步、多用户。store 是本地明文 JSON，详见 [PRIVACY.md](./PRIVACY.md)。
@@ -280,6 +287,8 @@ node --test
 - `dsh-pet-profile.js` — 只读 dsh-pet 人格/名字读取器（JSONC、实例/条目/内置默认回落、pet packs）。
 - `docs/PROVIDER_SDK.md` — provider SDK、策略配置、内置来源契约与反馈/混合召回接入说明。
 - `client.js` — composer dock 按钮、长期记忆/搜索/情感分区（三个顶级标签）、待处理工作台、证据折叠、搜索存候选、来源反馈、懒加载健康概览、记忆范围、表单与翻译。
+- `scripts/benchmark.mjs` — 可复现的 4000 条合成搜索/召回基准（`npm run bench`）。
+- `.github/workflows/ci.yml` — Windows/Linux × Node 22/24 测试、语法检查、打包检查，以及 tag 触发的 GitHub Release（附 git bundle）。
 - `test/` — 可公开运行的测试。
 - `locale/`、`icon.svg`、`package.json`、`cordis.patch.yml`、`CHANGELOG.md`、`PRIVACY.md`、`LICENSE`。
 

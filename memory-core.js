@@ -261,8 +261,14 @@ function tokensOf(query) {
   return [...tokens].filter((token) => token.length > 0);
 }
 
+const searchTextCache = new WeakMap();
+
 function entrySearchText(entry) {
-  return (entry.text + " " + (entry.tags || []).join(" ") + " " + entry.kind + " " + entry.scope).toLowerCase();
+  const cached = searchTextCache.get(entry);
+  if (cached && cached.text === entry.text && cached.tags === entry.tags && cached.kind === entry.kind && cached.scope === entry.scope) return cached.value;
+  const value = (entry.text + " " + (entry.tags || []).join(" ") + " " + entry.kind + " " + entry.scope).toLowerCase();
+  searchTextCache.set(entry, { text: entry.text, tags: entry.tags, kind: entry.kind, scope: entry.scope, value });
+  return value;
 }
 
 function feedbackBoost(entry) {
@@ -273,8 +279,8 @@ function feedbackBoost(entry) {
   return Math.min(4, helpful * 0.75) - Math.min(4, notHelpful * 0.5);
 }
 
-function scoreText(haystack, query, tokens, recency, importance, pinned) {
-  const needle = normalizeKey(query);
+function scoreText(haystack, query, tokens, recency, importance, pinned, normalizedQuery) {
+  const needle = normalizedQuery !== undefined ? normalizedQuery : normalizeKey(query);
   let score = 0;
   if (needle !== "" && haystack.includes(needle)) score += 24;
   let hits = 0;
@@ -293,8 +299,14 @@ function compareDefault(a, b) {
   return (b.updatedAt || 0) - (a.updatedAt || 0);
 }
 
+const episodeTextCache = new WeakMap();
+
 function episodeText(episode) {
-  return ("用户：" + episode.userText + "\n宠物：" + episode.replyText).toLowerCase();
+  const cached = episodeTextCache.get(episode);
+  if (cached && cached.userText === episode.userText && cached.replyText === episode.replyText) return cached.value;
+  const value = ("用户：" + episode.userText + "\n宠物：" + episode.replyText).toLowerCase();
+  episodeTextCache.set(episode, { userText: episode.userText, replyText: episode.replyText, value });
+  return value;
 }
 
 function episodeRecency(episode, now) {
@@ -412,14 +424,113 @@ export function createMemoryCore(options) {
   const affectFilePath = typeof opts.affectFilePath === "string" && opts.affectFilePath.trim() !== "" ? opts.affectFilePath.trim() : path.join(path.dirname(filePath), path.basename(filePath, path.extname(filePath)) + "-affect.json");
   const affectWriteWindow = new Map();
   const defaultEmbed = typeof opts.embed === "function" ? opts.embed : null;
+  const lockPath = filePath + ".lock";
+  const lockTimeoutMs = Number.isFinite(opts.lockTimeoutMs) ? Math.max(0, Math.min(120000, Math.floor(opts.lockTimeoutMs))) : 15000;
+  const lockStaleMs = Number.isFinite(opts.lockStaleMs) ? Math.max(1000, Math.min(600000, Math.floor(opts.lockStaleMs))) : 30000;
 
   let state = null;
   let chain = Promise.resolve();
   let lastPersistedMemory = null;
   let lastPersistedAffect = null;
+  let loadedSignature = null;
+  let pendingMigration = false;
+
+  async function fileSignature(target) {
+    try {
+      const stat = await fs.stat(target, { bigint: true });
+      return stat.size.toString() + ":" + stat.mtimeNs.toString();
+    } catch (error) {
+      if (error && error.code === "ENOENT") return "missing";
+      throw error;
+    }
+  }
+
+  async function diskSignature() {
+    return (await fileSignature(filePath)) + "|" + (await fileSignature(affectFilePath));
+  }
+
+  async function acquireStoreLock() {
+    const token = process.pid + "-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+    const deadline = Date.now() + lockTimeoutMs;
+    await fs.mkdir(path.dirname(lockPath), { recursive: true });
+    for (;;) {
+      let handle = null;
+      try {
+        handle = await fs.open(lockPath, "wx");
+      } catch (error) {
+        if (!error || error.code !== "EEXIST") throw error;
+      }
+      if (handle) {
+        try {
+          await handle.writeFile(JSON.stringify({ token, pid: process.pid, at: Date.now() }), "utf8");
+          await handle.close();
+        } catch (error) {
+          try { await handle.close(); } catch { /* best effort */ }
+          try { await fs.unlink(lockPath); } catch { /* best effort */ }
+          throw error;
+        }
+        const heartbeat = setInterval(() => {
+          fs.utimes(lockPath, new Date(), new Date()).catch(() => {});
+        }, Math.max(1000, Math.floor(lockStaleMs / 3)));
+        if (typeof heartbeat.unref === "function") heartbeat.unref();
+        return { token, heartbeat };
+      }
+      try {
+        const stat = await fs.stat(lockPath);
+        if (Date.now() - stat.mtimeMs > lockStaleMs) {
+          const recheck = await fs.stat(lockPath).catch(() => null);
+          if (recheck && Date.now() - recheck.mtimeMs > lockStaleMs) {
+            try { await fs.unlink(lockPath); } catch { /* another waiter may have removed it */ }
+            continue;
+          }
+        }
+      } catch (error) {
+        if (error && error.code === "ENOENT") continue;
+        throw error;
+      }
+      if (Date.now() >= deadline) throw new MemoryCoreError("memory store is busy (lock timeout)", "STORE_BUSY");
+      await new Promise((resolve) => setTimeout(resolve, 10 + Math.floor(Math.random() * 15)));
+    }
+  }
+
+  async function releaseStoreLock(lock) {
+    clearInterval(lock.heartbeat);
+    try {
+      const raw = await fs.readFile(lockPath, "utf8");
+      const info = JSON.parse(raw);
+      if (!info || info.token !== lock.token) return;
+    } catch { return; }
+    try { await fs.unlink(lockPath); } catch { /* best effort */ }
+  }
+
+  async function refreshIfChanged() {
+    if (state === null) return;
+    const signature = await diskSignature();
+    if (signature !== loadedSignature) state = null;
+  }
+
+  async function runSerialized(fn, write) {
+    if (!write) {
+      await refreshIfChanged();
+      return fn();
+    }
+    const lock = await acquireStoreLock();
+    try {
+      await refreshIfChanged();
+      return await fn();
+    } finally {
+      await releaseStoreLock(lock);
+    }
+  }
 
   function serial(fn) {
-    const run = chain.then(fn, fn);
+    const run = chain.then(() => runSerialized(fn, false), () => runSerialized(fn, false));
+    chain = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  function serialWrite(fn) {
+    const run = chain.then(() => runSerialized(fn, true), () => runSerialized(fn, true));
     chain = run.then(() => undefined, () => undefined);
     return run;
   }
@@ -618,7 +729,9 @@ export function createMemoryCore(options) {
       (Array.isArray(memoryParsed.affect) && memoryParsed.affect.length > 0)
       || (Array.isArray(memoryParsed.affectHistory) && memoryParsed.affectHistory.length > 0)
     );
-    if (!affectExists && hadLegacyAffect) await persist();
+    // Reads never rewrite the store. The first locked write performs the split-file migration after a snapshot.
+    pendingMigration = !affectExists && hadLegacyAffect;
+    loadedSignature = await diskSignature();
   }
 
   async function persist() {
@@ -633,14 +746,20 @@ export function createMemoryCore(options) {
     };
     const affectData = JSON.stringify(affectState, null, 2);
     const memoryData = JSON.stringify(memoryState, null, 2);
-    if (affectData !== lastPersistedAffect) {
-      await writeJsonAtomic(affectFilePath, affectData);
-      lastPersistedAffect = affectData;
+    const migrating = pendingMigration;
+    if (migrating) {
+      pendingMigration = false;
+      await snapshotBefore("pre-migration");
     }
-    if (memoryData !== lastPersistedMemory) {
+    if (migrating || memoryData !== lastPersistedMemory) {
       await writeJsonAtomic(filePath, memoryData);
       lastPersistedMemory = memoryData;
     }
+    if (migrating || affectData !== lastPersistedAffect) {
+      await writeJsonAtomic(affectFilePath, affectData);
+      lastPersistedAffect = affectData;
+    }
+    loadedSignature = await diskSignature();
   }
 
   function findEntry(id) {
@@ -706,7 +825,7 @@ export function createMemoryCore(options) {
   }
 
   async function remember(input) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (!input || typeof input !== "object") throw new MemoryCoreError("memory input must be an object", "INVALID_INPUT");
       const safeText = redactSensitive(input.text);
@@ -772,7 +891,7 @@ export function createMemoryCore(options) {
   }
 
   async function update(id, patch) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (typeof id !== "string" || id === "") throw new MemoryCoreError("memory id is required", "INVALID_ID");
       const entry = findEntry(id);
@@ -810,7 +929,7 @@ export function createMemoryCore(options) {
   }
 
   async function recordFeedback(id, value) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (typeof id !== "string" || id === "") throw new MemoryCoreError("memory id is required", "INVALID_ID");
       const entry = findEntry(id);
@@ -832,7 +951,7 @@ export function createMemoryCore(options) {
   }
 
   async function recordSourceFeedback(source, value) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       const id = typeof source === "string" ? source.trim().toLowerCase() : "";
       if (!/^[a-z][a-z0-9_-]{0,39}$/.test(id)) throw new MemoryCoreError("source feedback id must match [a-z][a-z0-9_-]{0,39}", "INVALID_SOURCE");
@@ -862,7 +981,7 @@ export function createMemoryCore(options) {
   }
 
   async function forget(id) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       const index = state.entries.findIndex((entry) => entry.id === id);
       if (index < 0) return null;
@@ -916,7 +1035,7 @@ export function createMemoryCore(options) {
   }
 
   async function markAffect(input) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (!input || typeof input !== "object") throw new MemoryCoreError("affect input must be an object", "INVALID_INPUT");
       const owner = normalizeAffectOwner(input.owner);
@@ -1027,7 +1146,7 @@ export function createMemoryCore(options) {
   }
 
   async function forgetAffect(id, options) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (typeof id !== "string" || id === "") throw new MemoryCoreError("affect id is required", "INVALID_ID");
       const index = state.affect.findIndex((record) => record.id === id);
@@ -1052,14 +1171,14 @@ export function createMemoryCore(options) {
   }
 
   async function clearAffect(options) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       const opt = options || {};
       const timestamp = now();
       const hasFilter = typeof opt.owner === "string" || typeof opt.sessionId === "string" || typeof opt.targetId === "string" || typeof opt.targetType === "string" || opt.expiredOnly === true;
       if (opt.all !== true && !hasFilter) throw new MemoryCoreError("clearAffect requires all:true or a filter", "INVALID_INPUT");
       const before = state.affect.length;
-      state.affect = state.affect.filter((record) => {
+      const filtered = state.affect.filter((record) => {
         if (opt.all === true) return false;
         if (opt.expiredOnly === true && !(Number.isFinite(record.expiresAt) && record.expiresAt <= timestamp)) return true;
         if (typeof opt.owner === "string" && record.owner !== opt.owner) return true;
@@ -1068,8 +1187,11 @@ export function createMemoryCore(options) {
         if (typeof opt.targetType === "string" && record.targetType !== opt.targetType) return true;
         return false;
       });
-      const removed = before - state.affect.length;
+      const removed = before - filtered.length;
+      let snapshotPath = null;
       if (removed > 0) {
+        snapshotPath = await snapshotBefore("pre-clear-affect");
+        state.affect = filtered;
         const owner = typeof opt.owner === "string" ? normalizeAffectOwner(opt.owner) : "";
         pushAffectHistory({
           at: timestamp,
@@ -1082,8 +1204,10 @@ export function createMemoryCore(options) {
         });
         state.updatedAt = timestamp;
         await persist();
+      } else {
+        state.affect = filtered;
       }
-      return { removed, remaining: state.affect.length };
+      return { removed, remaining: state.affect.length, ...(snapshotPath ? { snapshotPath } : {}) };
     });
   }
 
@@ -1097,18 +1221,21 @@ export function createMemoryCore(options) {
   }
 
   async function clearAffectHistory(options) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       const opt = options || {};
       const before = Number.isFinite(opt.before) ? opt.before : null;
       const previous = state.affectHistory.length;
-      state.affectHistory = before === null ? [] : state.affectHistory.filter((event) => event.at >= before);
-      const removed = previous - state.affectHistory.length;
+      const nextHistory = before === null ? [] : state.affectHistory.filter((event) => event.at >= before);
+      const removed = previous - nextHistory.length;
+      let snapshotPath = null;
       if (removed > 0) {
+        snapshotPath = await snapshotBefore("pre-clear-affect-history");
+        state.affectHistory = nextHistory;
         state.updatedAt = now();
         await persist();
       }
-      return { removed, remaining: state.affectHistory.length };
+      return { removed, remaining: state.affectHistory.length, ...(snapshotPath ? { snapshotPath } : {}) };
     });
   }
 
@@ -1129,7 +1256,7 @@ export function createMemoryCore(options) {
   }
 
   async function forgetEpisode(id) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       const index = state.episodes.findIndex((episode) => episode.id === id);
       if (index < 0) return null;
@@ -1158,7 +1285,7 @@ export function createMemoryCore(options) {
   }
 
   async function restore(id) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (typeof id !== "string" || id === "") throw new MemoryCoreError("memory id is required", "INVALID_ID");
       const index = state.trash.findIndex((record) => record.item && record.item.id === id);
@@ -1213,7 +1340,7 @@ export function createMemoryCore(options) {
   }
 
   async function purgeTrash(options) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       const opt = options || {};
       const timestamp = now();
@@ -1266,10 +1393,11 @@ export function createMemoryCore(options) {
       let entries = visibleEntries(filterEntries(state.entries, opt));
       const timestamp = now();
       const tokens = tokensOf(query);
+      const needle = query.trim() === "" ? "" : normalizeKey(query);
       if (query.trim() !== "") {
         entries = entries.map((entry) => ({
           entry,
-          score: scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true),
+          score: scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true, needle),
         })).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || compareDefault(a.entry, b.entry)).map((item) => item.entry);
       } else {
         entries = entries.slice().sort(compareDefault);
@@ -1294,10 +1422,10 @@ export function createMemoryCore(options) {
     return entries;
   }
 
-  function recallReasons(entry, query, tokens, timestamp) {
+  function recallReasons(entry, query, tokens, timestamp, normalizedQuery) {
     const reasons = [];
     const haystack = entrySearchText(entry);
-    const needle = normalizeKey(query);
+    const needle = normalizedQuery !== undefined ? normalizedQuery : normalizeKey(query);
     if (needle !== "" && haystack.includes(needle)) reasons.push("exact phrase");
     const matched = tokens.filter((token) => haystack.includes(token));
     if (matched.length > 0) reasons.push("matched: " + matched.slice(0, 8).join(", "));
@@ -1321,13 +1449,14 @@ export function createMemoryCore(options) {
       const entries = visibleEntries(filterEntries(state.entries, { scopes: opt.scopes, scope: opt.scope, kinds: opt.kinds, statuses: ["active"] }));
       const timestamp = now();
       const tokens = tokensOf(query);
+      const needle = query.trim() === "" ? "" : normalizeKey(query);
       const scored = entries.map((entry) => {
-        const lexicalScore = query.trim() === "" ? 0 : scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true);
+        const lexicalScore = query.trim() === "" ? 0 : scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true, needle);
         return {
           entry,
           lexicalScore,
           score: lexicalScore + feedbackBoost(entry),
-          reasons: recallReasons(entry, query, tokens, timestamp),
+          reasons: recallReasons(entry, query, tokens, timestamp, needle),
         };
       }).filter((item) => query.trim() === "" || item.lexicalScore > 0);
       scored.sort((a, b) => (query.trim() === "" ? compareDefault(a.entry, b.entry) : (b.score - a.score || compareDefault(a.entry, b.entry))));
@@ -1337,7 +1466,7 @@ export function createMemoryCore(options) {
       const push = (item) => { if (item && chosen.length < limit && !seen.has(item.entry.id)) { seen.add(item.entry.id); chosen.push(item); } };
       if (includePinned) {
         const pinned = entries.filter((entry) => entry.pinned === true).sort(compareDefault).slice(0, Math.min(2, limit));
-        for (const entry of pinned) push(byId.get(entry.id) || { entry, score: 0, reasons: recallReasons(entry, query, tokens, timestamp) });
+        for (const entry of pinned) push(byId.get(entry.id) || { entry, score: 0, reasons: recallReasons(entry, query, tokens, timestamp, needle) });
       }
       if (query.trim() === "" && includePinned) {
         for (const item of scored) push(item);
@@ -1385,6 +1514,7 @@ export function createMemoryCore(options) {
       limit: 200,
     });
     const tokens = tokensOf(query);
+    const needle = query.trim() === "" ? "" : normalizeKey(query);
     const timestamp = now();
     const minVectorSimilarity = Number.isFinite(opt.minVectorSimilarity) ? Math.max(-1, Math.min(1, opt.minVectorSimilarity)) : 0.2;
     const vectorSource = opt.vectors && typeof opt.vectors === "object" ? opt.vectors : null;
@@ -1397,12 +1527,12 @@ export function createMemoryCore(options) {
       if (!vector && embed) {
         try { vector = await embed(entrySearchText(entry)); } catch (error) { if (!embedError) embedError = error instanceof Error ? error.message : String(error); }
       }
-      const lexicalBase = scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true);
+      const lexicalBase = scoreText(entrySearchText(entry), query, tokens, (timestamp - (entry.updatedAt || 0)) / 86400000, entry.importance || 3, entry.pinned === true, needle);
       const lexicalScore = Math.max(0, lexicalBase + feedbackBoost(entry));
       const vectorScore = vector ? cosineSimilarity(queryVector, vector) : null;
       if (lexicalBase <= 0 && (vectorScore === null || vectorScore < minVectorSimilarity)) continue;
       const score = combineHybridScore(lexicalScore, vectorScore === null ? 0 : vectorScore, vectorWeight);
-      const reasons = recallReasons(entry, query, tokens, timestamp);
+      const reasons = recallReasons(entry, query, tokens, timestamp, needle);
       if (vectorScore !== null) reasons.push("vector " + vectorScore.toFixed(3));
       rows.push({ entry, score, lexicalScore, vectorScore, reasons });
     }
@@ -1457,7 +1587,7 @@ export function createMemoryCore(options) {
   }
 
   async function createConsolidationCandidate(entryIds, options) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       const opt = options || {};
       const ids = Array.isArray(entryIds) ? [...new Set(entryIds.filter((id) => typeof id === "string" && id !== ""))] : [];
@@ -1520,7 +1650,7 @@ export function createMemoryCore(options) {
   }
 
   async function applyLifecycle(options) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       const opt = options || {};
       const timestamp = now();
@@ -1584,7 +1714,7 @@ export function createMemoryCore(options) {
   }
 
   async function recordEpisode(turn) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (!turn || typeof turn !== "object") throw new MemoryCoreError("episode turn must be an object", "INVALID_INPUT");
       const petId = typeof turn.petId === "string" ? turn.petId.trim().slice(0, 100) : "";
@@ -1639,16 +1769,17 @@ export function createMemoryCore(options) {
       let episodes = state.episodes.filter((episode) => !isPetExcluded(episode.petId));
       if (typeof opt.petId === "string" && opt.petId !== "") episodes = episodes.filter((episode) => episode.petId === opt.petId);
       const tokens = tokensOf(query);
+      const needle = normalizeKey(query);
       const timestamp = now();
       return episodes.map((episode) => ({
         episode,
-        score: scoreText(episodeText(episode), query, tokens, episodeRecency(episode, timestamp), 3, false),
+        score: scoreText(episodeText(episode), query, tokens, episodeRecency(episode, timestamp), 3, false, needle),
       })).filter((item) => item.score > 0).sort((a, b) => b.score - a.score || (b.episode.ts || 0) - (a.episode.ts || 0)).slice(0, limit).map((item) => structuredClone(item.episode));
     });
   }
 
   async function bulkReviewCandidates(decision) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (decision !== "confirm" && decision !== "ignore") throw new MemoryCoreError("decision must be confirm or ignore", "INVALID_DECISION");
       const timestamp = now();
@@ -1690,8 +1821,17 @@ export function createMemoryCore(options) {
     return target;
   }
 
+  async function snapshotBefore(label) {
+    try {
+      return await writeSnapshot(label);
+    } catch (error) {
+      if (log && typeof log.warn === "function") log.warn("[memory-book] snapshot " + label + " failed: " + (error && error.message ? error.message : String(error)));
+      return null;
+    }
+  }
+
   async function createSnapshot(label) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       return { path: await writeSnapshot(label || "snapshot"), createdAt: now() };
     });
@@ -1718,7 +1858,7 @@ export function createMemoryCore(options) {
   }
 
   async function importData(payload, options) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (!payload || typeof payload !== "object" || !Array.isArray(payload.entries)) throw new MemoryCoreError("import data must contain an entries array", "INVALID_IMPORT");
       if (payload.format !== undefined && payload.format !== "memory-book-export") throw new MemoryCoreError("unsupported import format", "INVALID_IMPORT");
@@ -1810,7 +1950,7 @@ export function createMemoryCore(options) {
   }
 
   async function setExclusion(kind, id, excluded) {
-    return serial(async () => {
+    return serialWrite(async () => {
       await ensureLoaded();
       if (kind !== "session" && kind !== "pet") throw new MemoryCoreError("exclusion kind must be session or pet", "INVALID_KIND");
       const value = typeof id === "string" ? id.trim() : "";

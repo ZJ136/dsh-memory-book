@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.6.0
+
+- Add cross-process store locking: write operations acquire a sibling `<store>.lock` file (exclusive create, heartbeat, stale-lock recovery after lockStaleMs, wait up to lockTimeoutMs then STORE_BUSY). Reads stay lock-free but compare disk signatures and reload external writes; writes also refresh before mutating. New core/Host options lockTimeoutMs (default 15000) and lockStaleMs (default 30000).
+- Legacy combined-store migration is now deferred to the first write: reads of a legacy store no longer rewrite files. Before migrating, Memory Book writes a `pre-migration` snapshot. `clearAffect` and `clearAffectHistory` also snapshot first and return `snapshotPath` (no-op clears do not snapshot). Persist writes the memory file before the affect file so orphaned affect records are filtered on reload.
+- Performance: cache each entry/episode search text in a WeakMap (invalidated by text/tags/kind/scope identity) and normalize the query once per search instead of per entry. Synthetic 4000-entry benchmark: list 3.631 -> ~1.0-1.2 ms/call, recall 7.876 -> ~2.6-2.8 ms/call (local measurements, includes signature checks; run `npm run bench`). Add scripts/benchmark.mjs and `npm run bench`.
+- Add GitHub Actions CI (ubuntu/windows x Node 22/24) running syntax checks, `node --test`, and `npm pack --dry-run`; tag pushes create a GitHub Release with an attached git bundle. Add `npm run check`.
+- Add tests for concurrent core instances (no lost memory/affect writes), cross-instance read refresh, lock timeout/stale recovery, pre-migration/pre-clear snapshots, corrupt affect file recovery, and search-cache invalidation. 62 tests pass.
+
 ## 3.5.0
 
 - Split affect storage: affect records and affectHistory now live in the sibling `<store>-affect.json` file (default memories-affect.json), while memories.json no longer stores affect fields. Loading a legacy combined store migrates it on first load; snapshots remain full-state backups; export/import still includes affect and history. Persist skips rewriting an unchanged domain file to reduce write amplification.

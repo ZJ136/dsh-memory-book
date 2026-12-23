@@ -293,3 +293,123 @@ test("pet provider recall respects memory, episode, and character budgets", asyn
   assert.ok(result.userText.length < 500);
   assert.ok(result.userText.endsWith(prepared.userText));
 });
+
+
+test("cross-process lock prevents lost updates between two core instances", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-lock-test-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, "memories.json");
+  const a = createMemoryCore({ filePath, log: null });
+  const b = createMemoryCore({ filePath, log: null });
+
+  await a.list({});
+  await b.remember({ text: "先由乙写入" });
+  assert.equal((await a.list({})).length, 1, "a read refreshes state changed by another core instance");
+
+  const writes = [];
+  for (let i = 0; i < 6; i += 1) {
+    writes.push(a.remember({ text: "并发写入甲 " + i, kind: "note" }));
+    writes.push(b.remember({ text: "并发写入乙 " + i, kind: "note" }));
+  }
+  await Promise.all(writes);
+  assert.equal((await a.list({ limit: 100 })).length, 13, "no concurrent write is lost");
+
+  const affectWrites = [];
+  for (let i = 0; i < 4; i += 1) {
+    affectWrites.push(a.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "a" + i, source: "agent" }));
+    affectWrites.push(b.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "b" + i, source: "agent" }));
+  }
+  await Promise.all(affectWrites);
+  assert.equal((await a.listAffect({})).length, 8, "affect writes from both instances are preserved");
+});
+
+test("store lock times out on a fresh lock and recovers from a stale one", async (t) => {
+  const core = await makeCore(t, { lockTimeoutMs: 80, lockStaleMs: 60000 });
+  const lockPath = core.filePath + ".lock";
+
+  await fs.writeFile(lockPath, JSON.stringify({ token: "held-by-someone" }));
+  await assert.rejects(() => core.remember({ text: "不应写入" }), (error) => error.code === "STORE_BUSY");
+  assert.equal((await core.list({})).length, 0, "a timed-out write leaves no partial entry");
+  await fs.unlink(lockPath);
+
+  const old = new Date(Date.now() - 120000);
+  await fs.writeFile(lockPath, JSON.stringify({ token: "stale-holder" }));
+  await fs.utimes(lockPath, old, old);
+  await core.remember({ text: "锁失效后写入" });
+  assert.equal((await core.list({})).length, 1);
+  await assert.rejects(() => fs.stat(lockPath), (error) => error.code === "ENOENT", "the lock file is released after the write");
+});
+
+test("legacy migration and destructive affect clears write pre-change recovery snapshots", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-snapshot-test-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, "memories.json");
+  await fs.writeFile(filePath, JSON.stringify({
+    version: 1,
+    entries: [{ id: "mem_legacy", text: "旧记忆", kind: "fact", scope: "user", status: "active", createdAt: 1, updatedAt: 1 }],
+    affect: [{ id: "aff_legacy", owner: "persona:maid", targetType: "memory", targetId: "mem_legacy", salience: 4, tags: ["warm"], createdAt: 1, updatedAt: 1 }],
+    affectHistory: [{ id: "afl_legacy", at: 1, action: "created", source: "unknown" }],
+  }));
+  const core = createMemoryCore({ filePath, log: null });
+  assert.equal((await core.listAffect({})).length, 1);
+  const snapshotDir = path.join(dir, "memories-snapshots");
+  await assert.rejects(() => fs.stat(snapshotDir), (error) => error.code === "ENOENT", "a read does not rewrite or snapshot the legacy store");
+  await core.update("mem_legacy", { importance: 4 });
+
+  const names = (await fs.readdir(snapshotDir)).filter((name) => name.endsWith(".json"));
+  const migrationName = names.find((name) => name.includes("pre-migration"));
+  assert.ok(migrationName, "a pre-migration snapshot is written before rewriting the legacy store");
+  const migration = JSON.parse(await fs.readFile(path.join(snapshotDir, migrationName), "utf8"));
+  assert.equal(migration.affect.length, 1);
+  assert.equal(migration.affectHistory.length, 1);
+
+  const historyCleared = await core.clearAffectHistory();
+  assert.equal(historyCleared.removed, 1);
+  assert.ok(historyCleared.snapshotPath);
+  const beforeHistoryClear = JSON.parse(await fs.readFile(historyCleared.snapshotPath, "utf8"));
+  assert.equal(beforeHistoryClear.affectHistory.length, 1, "the snapshot keeps the history that the clear removes");
+
+  const marked = await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p-new", source: "agent" });
+  const affectCleared = await core.clearAffect({ owner: "persona:maid" });
+  assert.ok(affectCleared.removed >= 1);
+  assert.ok(affectCleared.snapshotPath);
+  const beforeAffectClear = JSON.parse(await fs.readFile(affectCleared.snapshotPath, "utf8"));
+  assert.ok(beforeAffectClear.affect.some((record) => record.id === marked.record.id));
+
+  const laterClear = await core.clearAffectHistory();
+  assert.equal(laterClear.removed, 2, "the created and cleared events were recorded after the first clear");
+  assert.ok(laterClear.snapshotPath);
+  const unaffectedClear = await core.clearAffectHistory();
+  assert.equal(unaffectedClear.removed, 0);
+  assert.equal("snapshotPath" in unaffectedClear, false, "a no-op clear does not create a snapshot");
+});
+
+test("a corrupt affect file is backed up without losing memories and can be rewritten", async (t) => {
+  const core = await makeCore(t);
+  await core.remember({ text: "保留的记忆" });
+  await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p", source: "agent" });
+  await fs.writeFile(core.affectFilePath, "{broken", "utf8");
+
+  const reloaded = createMemoryCore({ filePath: core.filePath, log: null });
+  assert.equal((await reloaded.list({})).length, 1);
+  assert.deepEqual(await reloaded.listAffect({}), []);
+  const files = await fs.readdir(path.dirname(core.filePath));
+  assert.ok(files.some((name) => name.startsWith("memories-affect.json.corrupt-")));
+
+  await reloaded.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "again", source: "agent" });
+  assert.equal((await reloaded.listAffect({})).length, 1);
+});
+
+test("search text cache is invalidated when memory text or tags change", async (t) => {
+  const core = await makeCore(t);
+  const created = await core.remember({ text: "用户喜欢薄荷", tags: ["winter"] });
+  assert.equal((await core.list({ query: "薄荷" })).length, 1);
+  await core.update(created.entry.id, { text: "用户养了一只猫", tags: ["summer"] });
+  assert.equal((await core.list({ query: "薄荷" })).length, 0);
+  assert.equal((await core.list({ query: "winter" })).length, 0);
+  assert.equal((await core.list({ query: "猫" })).length, 1);
+  assert.equal((await core.list({ query: "summer" })).length, 1);
+  const details = await core.recallDetailed({ query: "猫", limit: 5 });
+  assert.equal(details.length, 1);
+  assert.ok(details[0].reasons.includes("exact phrase"));
+});

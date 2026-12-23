@@ -157,6 +157,9 @@ test("affect storage is split into <store>-affect.json and legacy combined store
   const migrated = createMemoryCore({ filePath: legacyPath, log: null });
   assert.equal((await migrated.listAffect({})).length, 1, "legacy combined affect is readable");
   assert.equal((await migrated.getAffectHistory({ limit: 10 })).length, 1);
+  const legacyAfterRead = JSON.parse(await fs.readFile(legacyPath, "utf8"));
+  assert.equal(Object.hasOwn(legacyAfterRead, "affect"), true, "a read does not rewrite the legacy store");
+  await migrated.update("mem_legacy", { importance: 4 });
   const legacyMainAfter = JSON.parse(await fs.readFile(legacyPath, "utf8"));
   assert.equal(Object.hasOwn(legacyMainAfter, "affect"), false, "legacy main is rewritten without affect after migration");
   assert.equal(Object.hasOwn(legacyMainAfter, "affectHistory"), false);

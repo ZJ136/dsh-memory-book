@@ -4,13 +4,14 @@ Memory Book is a local-first plugin. The repository contains code, tests, and ge
 
 ## What the plugin stores
 
-By default the memory store is `$DSH_HOME/memory-book/memories.json` (on Windows, typically `%USERPROFILE%\.dsh\memory-book\memories.json`). Its sibling `memories-affect.json` stores affect and affectHistory (legacy combined stores migrate on load; the main file no longer keeps affect fields). Together they can contain:
+By default the memory store is `$DSH_HOME/memory-book/memories.json` (on Windows, typically `%USERPROFILE%\.dsh\memory-book\memories.json`). Its sibling `memories-affect.json` stores affect and affectHistory (legacy combined stores remain readable and migrate on the first write, not on read; the main file no longer keeps affect fields). Together they can contain:
 
 - long-term memory text, tags, notes, and sources (session ids, event sequence numbers, pet turn timestamps, quoted text);
 - pet conversation episodes with user and pet reply text;
 - memory exclusions (session ids and pet ids; `pets: ["*"]` means all pet memory is paused);
 - deleted memories and pet excerpts in the trash (full original content, kept for 30 days by default);
-- automatic full-state snapshot files in `<store>-snapshots/` (including affect/history) and any JSON files you export (also including affect/history).
+- automatic full-state snapshot files in `<store>-snapshots/` (including affect/history) and any JSON files you export (also including affect/history); snapshots are also written before a legacy migration and before clearAffect/clearAffectHistory when they would remove something;
+- a transient `<store>.lock` file while a write is queued or in progress. It contains only a random token, the process id, and a timestamp (and its file mtime heartbeat); it is removed when the write finishes. Writes also keep the last successful write timestamps per owner in memory only, for rate limiting.
 
 Treat this file as private user data. It is not encrypted at rest. Snapshots and exported JSON contain the same kinds of data. Protect the DSH home directory, backups, and export files accordingly. The plugin keeps at most 20 snapshots in the store directory.
 
@@ -20,7 +21,7 @@ Before storing new or edited memory text, pet excerpts, source quotes/notes, evi
 
 ## Feedback, health, and external providers
 
-Recall feedback counters (helpful/not helpful and lastAt) are stored on memory entries in the local store. Source-level feedback counters (source id, helpful/not helpful, lastAt) are stored in the local `sourceFeedback` map, included in exports, shown in health, and used to slightly prefer helpful sources in future round-robin ordering; they never rewrite the original source. Health diagnostics read the memory-store and affect-store stats (path, bytes, modified time), the snapshot directory listing, provider registry metadata, and aggregate counts; they do not leave the machine. Health is computed on demand (the UI refreshes it when expanded) and is cached in memory for at most 2 seconds; mutations invalidate that cache. External providers registered with ctx.memoryHub receive the query and context ids, and their returned snippets are shown like built-in results. Register only trusted local plugins as providers; a provider is responsible for its own data handling. Per-agent policies can restrict or disable unified-source reads, memory_search, memory_recall, and the legacy raw /search route when it has a session id.
+Recall feedback counters (helpful/not helpful and lastAt) are stored on memory entries in the local store. Source-level feedback counters (source id, helpful/not helpful, lastAt) are stored in the local `sourceFeedback` map, included in exports, shown in health, and used to slightly prefer helpful sources in future round-robin ordering; they never rewrite the original source. Health diagnostics read the memory-store and affect-store stats (path, bytes, modified time), the snapshot directory listing, provider registry metadata, and aggregate counts; they do not leave the machine. Health is computed on demand (the UI refreshes it when expanded) and is cached in memory for at most 2 seconds; mutations invalidate that cache. Search-text caches and normalized queries are also kept in memory only and are not written to disk; they are invalidated when an entry text, tags, kind or scope changes. External providers registered with ctx.memoryHub receive the query and context ids, and their returned snippets are shown like built-in results. Register only trusted local plugins as providers; a provider is responsible for its own data handling. Per-agent policies can restrict or disable unified-source reads, memory_search, memory_recall, and the legacy raw /search route when it has a session id.
 
 ## Affect partition
 
