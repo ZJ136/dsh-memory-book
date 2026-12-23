@@ -1,5 +1,7 @@
 # Memory-enabled agent preset template
 
+Package version 1.0.1; `engines.dsh` targets DSH 0.4.0-alpha.1. The preset was still active after the 0.4.0-alpha.1 upgrade.
+
 This directory is a copyable DSH agent preset bundle. It declares the preset id `memory-agent` — a chat-style assistant with Memory Book recall/write tools and its own affect partition.
 
 ## Prepare

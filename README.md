@@ -2,7 +2,7 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 3.7.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 3.7.1，MIT 许可证。已在 DSH 0.4.0-alpha.1 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
@@ -51,7 +51,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 或在有 `plugin_manager` 的会话里以包目录的绝对路径调用 `install_bundle`。包名使用 DSH 本地 bundle 惯例的 `@local/dsh-memory-book`；它通过本地目录安装，不需要 npm 发布。重启 DSH 后仍保留安装。
 
-要求 DSH `^0.3.0-rc.4`。dsh-pet 是可选的：没装时插件仍可独立工作。
+要求 DSH `^0.4.0-alpha.1`（3.7.1 的兼容性声明；0.3.0-rc.4 上的最后一版是 3.7.0）。dsh-pet 是可选的：没装时插件仍可独立工作。
 
 ## 使用
 

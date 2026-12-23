@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-memory-agent",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "A memory-enabled DSH agent preset template using Memory Book tools.",
@@ -9,5 +9,8 @@
       "patch": "./cordis.patch.yml"
     }
   },
-  "scripts": {}
+  "scripts": {},
+  "engines": {
+    "dsh": "^0.4.0-alpha.1"
+  }
 }

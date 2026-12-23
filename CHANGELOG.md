@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.1
+
+- Add DSH `0.4.0-alpha.1` to `engines.dsh` so the bundle is no longer refused by the upgraded runtime; version bump only, no runtime API changes were needed.
+- Re-verified on DSH 0.4.0-alpha.1: Memory Book dialog opened, `memory_agent_context` and `memory_recall` tools responded, and the still-active memory-agent preset kept its tool registry.
+
 ## 3.7.0
 
 - Add read-only `memory_agent_context` agent tool: reports the current agent preset, derived affect owner, effective read/affect policies, memory counts and the Memory Book tool list (exported as MEMORY_AGENT_TOOL_NAMES). It is never blocked by read/affect policies so it can diagnose them.
