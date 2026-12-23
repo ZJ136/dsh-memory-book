@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { apply } from "../index.js";
+import { apply, MEMORY_AGENT_TOOL_NAMES } from "../index.js";
 
 async function makeHost(t, setup, config = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-host-test-"));
@@ -639,4 +639,111 @@ test("affectPolicies restrict affect tool read/write by preset and session", asy
   assert.equal((await host.core.listAffect({})).length, 0);
   assert.match(await get.execute({}, open), /no affect markers/);
   assert.match(await mark.execute({ targetId: memory.entry.id, salience: 3 }, open), /Created affect marker/);
+});
+
+test("agentOnboarding reports preset roster and policies; memory_agent_context is a read-only onboarding self-check", async (t) => {
+  const host = await makeHost(t, async () => ({
+    agentPresets: {
+      defaultId: "standard",
+      async list() {
+        return [
+          { id: "standard", name: "Standard", description: "Coding agent", order: 1 },
+          { id: "researcher", name: "Researcher", order: 5 },
+          { id: "broken-agent", name: "Broken", broken: "missing required service" },
+        ];
+      },
+    },
+    sessionQuery: {
+      async filterSessions(filters) {
+        const id = filters?.[0]?.values?.[0];
+        const presets = { "session-researcher": "researcher", "session-standard": "standard" };
+        return presets[id] ? [{ header: { id, agentPreset: presets[id], cwd: null } }] : [];
+      },
+      async searchSessions() { return { items: [] }; },
+      async readTitleSnapshots() { return []; },
+      async readSession() { return { events: [] }; },
+    },
+  }), { agentPolicies: { "preset:researcher": { sources: ["memory"], maxResults: 5 } }, affectPolicies: { "preset:researcher": { read: false } } });
+
+  let response = await host.route({ action: "agentOnboarding" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.presetSource, "agentPresets");
+  assert.equal(response.body.defaultPreset, "standard");
+  assert.equal(response.body.presets.length, 3);
+  const standard = response.body.presets.find((preset) => preset.id === "standard");
+  const researcher = response.body.presets.find((preset) => preset.id === "researcher");
+  const broken = response.body.presets.find((preset) => preset.id === "broken-agent");
+  assert.equal(standard.owner, "persona:standard");
+  assert.equal(standard.agentPolicy.enabled, true);
+  assert.equal(researcher.owner, "persona:researcher");
+  assert.deepEqual(researcher.agentPolicy.sources, ["memory"]);
+  assert.equal(researcher.agentPolicy.maxResults, 5);
+  assert.equal(researcher.affectPolicy.read, false);
+  assert.equal(researcher.affectPolicy.write, true);
+  assert.ok(researcher.warnings.some((warning) => warning.includes("affect reads are disabled")));
+  assert.ok(broken.warnings.some((warning) => warning.includes("activation failed")));
+  assert.ok(response.body.tools.includes("memory_agent_context"));
+  assert.ok(response.body.tools.includes("memory_affect_mark"));
+  assert.deepEqual([...response.body.tools].sort(), [...host.tools.keys()].sort(), "the onboarding tool list matches registered Memory Book tools");
+
+  response = await host.route({ action: "agentOnboarding", preset: "researcher" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.presets.length, 1);
+  assert.equal(response.body.requestedPreset, "researcher");
+  response = await host.route({ action: "agentOnboarding", preset: "does-not-exist" });
+  assert.equal(response.status, 404);
+  assert.equal(response.body.code, "NOT_FOUND");
+
+  const plain = await makeHost(t);
+  response = await plain.route({ action: "agentOnboarding" });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.presetSource, "unavailable");
+  assert.deepEqual(response.body.presets, []);
+
+  const contextTool = host.tools.get("memory_agent_context");
+  assert.ok(contextTool);
+  const before = await host.core.stats();
+  const text = await contextTool.execute({}, { agent: { session: { id: "session-researcher" } } });
+  assert.match(text, /agentPreset: researcher/);
+  assert.match(text, /affectOwner: persona:researcher/);
+  assert.match(text, /unifiedRead: enabled · sources=memory · maxResults=5/);
+  assert.match(text, /affectRead: disabled · affectWrite: enabled/);
+  assert.match(text, /memoryCounts: active=/);
+  assert.match(text, /Memory Book tools: .*memory_agent_context/);
+  const after = await host.core.stats();
+  assert.equal(after.active, before.active);
+  assert.equal(after.candidate, before.candidate);
+});
+
+test("memory tools use the live agent preset after a session switches presets", async (t) => {
+  const liveSessions = new Map([["session-switched", { id: "session-switched" }], ["session-created", { id: "session-created" }]]);
+  const host = await makeHost(t, async () => ({
+    agentPresets: {
+      defaultId: "ptc",
+      async list() { return [{ id: "ptc", name: "PTC" }, { id: "researcher", name: "Researcher" }]; },
+      presetForSession(session) { return session.id === "session-switched" ? "researcher" : "ptc"; },
+    },
+    sessions: { get(id) { return liveSessions.get(id); } },
+    sessionQuery: {
+      async filterSessions(filters) {
+        const id = filters?.[0]?.values?.[0];
+        return [{ header: { id, agentPreset: "ptc", cwd: null } }];
+      },
+      async searchSessions() { return { items: [] }; },
+      async readTitleSnapshots() { return []; },
+      async readSession() { return { events: [] }; },
+    },
+  }), { affectPolicies: { "preset:researcher": { read: false, write: true } } });
+
+  const contextTool = host.tools.get("memory_agent_context");
+  const switched = await contextTool.execute({}, { agent: { session: { id: "session-switched" } } });
+  assert.match(switched, /agentPreset: researcher/, "the live registry projection wins over the stale header");
+  assert.match(switched, /affectOwner: persona:researcher/);
+  assert.match(switched, /affectRead: disabled/);
+  const original = await contextTool.execute({}, { agent: { session: { id: "session-created" } } });
+  assert.match(original, /agentPreset: ptc/);
+
+  const getAffect = host.tools.get("memory_affect_get");
+  assert.match(await getAffect.execute({}, { agent: { session: { id: "session-switched" } } }), /blocked/);
+  assert.match(await getAffect.execute({}, { agent: { session: { id: "session-created" } } }), /no affect markers/);
 });

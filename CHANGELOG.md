@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.7.0
+
+- Add read-only `memory_agent_context` agent tool: reports the current agent preset, derived affect owner, effective read/affect policies, memory counts and the Memory Book tool list (exported as MEMORY_AGENT_TOOL_NAMES). It is never blocked by read/affect policies so it can diagnose them.
+- Add read-only Host action `agentOnboarding`: lists DSH agent presets (`agentPresets.list()`) with `owner`, merged `agentPolicy`/`affectPolicy`, and warnings (broken preset, disabled search/affect, excluded memory source); optional `preset` filter returns 404/NOT_FOUND for unknown ids and returns `presetSource:"unavailable"` when no registry exists.
+- Fix preset resolution for sessions that switch preset after creation: prefer the live `agentPresets.presetForSession(session)` projection (session looked up through `sessions.get(id)`) instead of the stale `header.agentPreset`; header remains the fallback. Affect owner and preset policies now follow the current preset. Verified live: memory-agent session reported `agentPreset: memory-agent`, `affectOwner: persona:memory-agent` after the fix.
+- Fix the pre-migration snapshot to clone the legacy state at load time and snapshot that copy before the first write mutates state. Without this, a first write (for example markAffect) could be included in the supposedly pre-migration snapshot. Regression test added.
+- Add `docs/AGENT_ONBOARDING.md` (checklist, persona memory protocol, policy config, readiness API, troubleshooting) and a copyable `templates/memory-agent-preset` bundle (chat-style preset with an explicit native-tool allowlist for Memory Book tools). Add template alignment test; 66 tests pass.
+- Stability validation for 3.6/3.7: 62-test suite repeated three times, 6-instance concurrent stress (150 memories + 60 affect writes, no lost writes/lock/temp leftovers), live UI reload, Memory Book dialog smoke, and new agent session end-to-end `memory_agent_context` + `memory_recall` calls.
+
 ## 3.6.0
 
 - Add cross-process store locking: write operations acquire a sibling `<store>.lock` file (exclusive create, heartbeat, stale-lock recovery after lockStaleMs, wait up to lockTimeoutMs then STORE_BUSY). Reads stay lock-free but compare disk signatures and reload external writes; writes also refresh before mutating. New core/Host options lockTimeoutMs (default 15000) and lockStaleMs (default 30000).

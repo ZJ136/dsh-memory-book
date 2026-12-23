@@ -434,6 +434,7 @@ export function createMemoryCore(options) {
   let lastPersistedAffect = null;
   let loadedSignature = null;
   let pendingMigration = false;
+  let pendingMigrationSnapshot = null;
 
   async function fileSignature(target) {
     try {
@@ -731,6 +732,7 @@ export function createMemoryCore(options) {
     );
     // Reads never rewrite the store. The first locked write performs the split-file migration after a snapshot.
     pendingMigration = !affectExists && hadLegacyAffect;
+    pendingMigrationSnapshot = pendingMigration ? structuredClone(state) : null;
     loadedSignature = await diskSignature();
   }
 
@@ -748,8 +750,10 @@ export function createMemoryCore(options) {
     const memoryData = JSON.stringify(memoryState, null, 2);
     const migrating = pendingMigration;
     if (migrating) {
+      const migrationSnapshotState = pendingMigrationSnapshot || state;
       pendingMigration = false;
-      await snapshotBefore("pre-migration");
+      pendingMigrationSnapshot = null;
+      await snapshotBefore("pre-migration", migrationSnapshotState);
     }
     if (migrating || memoryData !== lastPersistedMemory) {
       await writeJsonAtomic(filePath, memoryData);
@@ -1807,13 +1811,13 @@ export function createMemoryCore(options) {
     });
   }
 
-  async function writeSnapshot(label) {
+  async function writeSnapshot(label, snapshotState) {
     const directory = path.join(path.dirname(filePath), path.basename(filePath, path.extname(filePath)) + "-snapshots");
     await fs.mkdir(directory, { recursive: true });
     const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
     const safeLabel = String(label || "snapshot").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "snapshot";
     const target = path.join(directory, "memories-" + stamp + "-" + safeLabel + ".json");
-    await fs.writeFile(target, JSON.stringify(state, null, 2), "utf8");
+    await fs.writeFile(target, JSON.stringify(snapshotState || state, null, 2), "utf8");
     try {
       const files = (await fs.readdir(directory)).filter((name) => name.startsWith("memories-") && name.endsWith(".json")).sort();
       for (const name of files.slice(0, Math.max(0, files.length - 20))) await fs.rm(path.join(directory, name), { force: true });
@@ -1821,9 +1825,9 @@ export function createMemoryCore(options) {
     return target;
   }
 
-  async function snapshotBefore(label) {
+  async function snapshotBefore(label, snapshotState) {
     try {
-      return await writeSnapshot(label);
+      return await writeSnapshot(label, snapshotState);
     } catch (error) {
       if (log && typeof log.warn === "function") log.warn("[memory-book] snapshot " + label + " failed: " + (error && error.message ? error.message : String(error)));
       return null;

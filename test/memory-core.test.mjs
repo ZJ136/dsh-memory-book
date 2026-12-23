@@ -340,6 +340,30 @@ test("store lock times out on a fresh lock and recovers from a stale one", async
   await assert.rejects(() => fs.stat(lockPath), (error) => error.code === "ENOENT", "the lock file is released after the write");
 });
 
+test("pre-migration snapshot keeps the legacy state before the first write changes it", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-pre-migration-snapshot-test-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, "memories.json");
+  await fs.writeFile(filePath, JSON.stringify({
+    version: 1,
+    entries: [{ id: "mem_legacy", text: "旧记忆", kind: "fact", scope: "user", status: "active", createdAt: 1, updatedAt: 1 }],
+    affect: [{ id: "aff_legacy", owner: "persona:maid", targetType: "memory", targetId: "mem_legacy", salience: 4, tags: ["warm"], createdAt: 1, updatedAt: 1 }],
+    affectHistory: [{ id: "afl_legacy", at: 1, action: "created", source: "unknown" }],
+  }));
+  const core = createMemoryCore({ filePath, log: null });
+  assert.equal((await core.listAffect({})).length, 1, "a read loads the legacy affect data");
+  await core.markAffect({ owner: "persona:maid", targetType: "persona", targetId: "p-new", source: "agent" });
+  const snapshotDir = path.join(dir, "memories-snapshots");
+  const names = (await fs.readdir(snapshotDir)).filter((name) => name.includes("pre-migration"));
+  assert.equal(names.length, 1);
+  const snapshot = JSON.parse(await fs.readFile(path.join(snapshotDir, names[0]), "utf8"));
+  assert.equal(snapshot.affect.length, 1, "the snapshot is taken before the first write's new marker");
+  assert.equal(snapshot.affect[0].id, "aff_legacy");
+  assert.equal(snapshot.affectHistory.length, 1);
+  assert.equal((await core.listAffect({})).length, 2, "the migrated store contains both markers");
+  assert.equal(Object.hasOwn(JSON.parse(await fs.readFile(filePath, "utf8")), "affect"), false);
+});
+
 test("legacy migration and destructive affect clears write pre-change recovery snapshots", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "memory-book-snapshot-test-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

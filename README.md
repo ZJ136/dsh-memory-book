@@ -2,7 +2,7 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 3.6.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
+版本 3.7.0，MIT 许可证。已在 DSH 0.3.0-rc.4 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
@@ -24,18 +24,19 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **确认前冲突提示**：单条或批量确认候选后检查并返回 `conflictWarnings`；界面打开冲突面板提示，不阻止确认也不自动合并。
 - **来源级反馈**：统一搜索结果可按来源记录有帮助/没帮助；`memory_source_feedback` 工具或结果面板记录，计数进入健康统计，并让有帮助的来源在后续轮询顺序中略微靠前。
 - **独立情感分区（2.1）**：独立 `affect` 分区（3.5 起存于单独 affect 文件）与 entries 完全分离；角色/智能体可按 owner（可带 session）给记忆或角色/会话写 `salience`、tags、备注与可选过期时间。它不改写记忆的 importance/pinned/status，也不进入召回、冲突、工作台或记忆统计；忘记记忆会级联清理对应标记。UI 的「情感分区」可查看、移除标记与两段式清空。
-- **智能体接入准备（3.0）**：独立 `ctx.memoryAffect` 服务（`./affect` 导出）提供 owner 作用域的 `mark/list/getContext/forgetOwn/clearOwn/pruneExpired/summary`。新增 `memory_affect_get`、`memory_affect_mark`、`memory_affect_forget` 工具：owner 与 session 由运行时会话 header.agentPreset + sessionId 派生，不接受 owner 参数，不能读写/清除其他 owner 或会话。每个 owner 的 active affect 有 `maxAffectPerOwner` 配额（默认 200），过期标记可显式清理。dsh-pet 接入仍留待后续。
+- **智能体接入准备（3.0）**：独立 `ctx.memoryAffect` 服务（`./affect` 导出）提供 owner 作用域的 `mark/list/getContext/forgetOwn/clearOwn/pruneExpired/summary`。新增 `memory_affect_get`、`memory_affect_mark`、`memory_affect_forget` 工具：owner 与 session 由运行时当前 agent preset（live Session 的 `agentPresets` 投影，回退 `header.agentPreset`）+ sessionId 派生，不接受 owner 参数，不能读写/清除其他 owner 或会话。每个 owner 的 active affect 有 `maxAffectPerOwner` 配额（默认 200），过期标记可显式清理。dsh-pet 接入仍留待后续。
 - **冲突与整合**：启发式检查同作用域同类型 active 记忆的相反表述、数值不同、近似重复、主题重叠；可生成待确认的整合候选，确认后原记忆移入回收站（可恢复）。
 - **隐私与生命周期**：高置信度敏感令牌在写入、编辑、宠物片段、来源引用和旧数据加载时自动脱敏；可清理过期回收站，并把过久未更新的未置顶 active 记忆归档（默认 180 天，可配置 `staleAfterDays`）。
 - **可选混合召回**：`recallHybrid` 接受 `queryVector`、`vectors` 或异步 `embed(text)` 回调，将词法分与向量余弦加权；无向量或嵌入失败时回退词法。
 - **Memory Hub 路由**：`ctx.memoryHub` 支持注册外部只读 provider；内置记忆/片段/会话/工作区/Timeline 与外部 provider 统一路由、独立容错和轮询交错。`agentPolicies` 可按默认、`preset:<name>`、`session:<id>` 限制可读来源、结果上限或完全关闭；统一检索、`memory_search`、`memory_recall` 都执行同一策略。
 - **健康与反馈**：记忆面板显示存储大小、计数、快照数、provider 注册表、记忆反馈与来源级反馈合计；卡片可标记「有帮助 / 没帮助」，小幅影响后续召回，并可由 `memory_feedback` 记录。
-- **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（进入回收站）、`memory_restore`（恢复）、`memory_unified_search`（全源只读检索）、`memory_find_conflicts`、`memory_consolidate`、`memory_lifecycle`、`memory_feedback`、`memory_provenance`、`memory_source_feedback`。
+- **Agent 工具**：`memory_search`（原文）、`memory_recall`、`memory_remember`、`memory_forget`（进入回收站）、`memory_restore`（恢复）、`memory_unified_search`（全源只读检索）、`memory_find_conflicts`、`memory_consolidate`、`memory_lifecycle`、`memory_feedback`、`memory_provenance`、`memory_source_feedback`、`memory_agent_context`（接入自检）。
 - **dsh-pet 只读 affect 试点（3.1）**：开启 `recallBudget.affectLimit` 后，宠物 provider 只读取自己的 `pet:<petId>` affect，对本次已召回的 memory 目标附加独立的「宠物自己的情感标记」块；默认关闭，不改变事实召回顺序/内容；暂停宠物时不注入也不接受新 affect 写入。
 - **dsh-pet 人格与手动桥接（3.2）**：只读读取 dsh-pet 用户配置里的宠物名和人格正文（实例级 `whisperPrompt` 优先，否则条目级），在情感分区展示只读人格卡；新增 `petProfiles` 与 `markPetAffect` action 及情感分区手动表单，让用户为宠物选择目标记忆并写入 `pet:<petId>` affect。原生宠物主动写入仍要等 dsh-pet 侧钩子。
 - **情感来源、筛选与人格目标（3.3）**：affect 记录增加 `createdBy` / `updatedBy` / `revision`，分别来自 Agent 工具、Host API 或手动表单；情感分区可按 owner 筛选、显示来源/修订徽章，并在 dsh-pet 人格卡显示当前 affect 注入开关与预算。手动宠物表单可用于记忆或宠物自己的 persona 目标；provider 可把 owner 匹配的 persona-target affect 作为独立情感块注入（即使本轮没有召回事实记忆）。
 - **审计、预览与默认人格（3.4）**：affect 增加 append-only `affectHistory`（最近 500 条事件，不记录备注正文），情感分区显示最近变更；可只读预览宠物将看到的事实/情感块；手动表单可编辑已有 pet affect；dsh-pet 人格读取补上包内默认人格回落（实例 > 条目 > 默认 > 未设置）。
 - **存储拆分、限流与历史清理（3.5）**：affect/affectHistory 写入独立的同目录 `<store>-affect.json`（主文件不再含 affect；旧合并 store 只读仍正常，首次写入前先保存 `pre-migration` 快照再迁移写回）；每 owner 每分钟写入限流，`affectPolicies` 可按 default/preset/session 限制 affect 工具读写；`maxAffectHistory` 可配置，并提供两段式「清空变更历史」。
+- **智能体创建与接入准备（3.7）**：新增只读 Host action `agentOnboarding`（preset 列表、owner、合并后的 `agentPolicies`/`affectPolicies`、warnings）和 `memory_agent_context` 工具（智能体自检当前 preset/owner/策略/计数）；新增 [`docs/AGENT_ONBOARDING.md`](./docs/AGENT_ONBOARDING.md) 与可复制的 [`templates/memory-agent-preset`](./templates/memory-agent-preset) 预设模板（含 Memory Book 工具白名单与 persona 记忆使用约定）。修复会话在创建后切换 preset 时 owner/策略仍读旧 header 的问题：现在优先使用 live Session 的 `agentPresets.presetForSession` 投影。`pre-migration` 快照改为在任何首次写入改动前捕获旧状态。
 - **并发安全、恢复快照与性能（3.6）**：同一 store 可由多个 DSH 实例共享；写操作使用跨进程锁文件、心跳与过期锁回收，写前检测磁盘签名变化并重新加载，避免后写覆盖先写；读操作不加锁但刷新外部变更。迁移、清空 affect、清空历史、导入前自动保存快照；损坏的 affect 文件单独备份不影响记忆。词法搜索缓存每条记忆的搜索文本并复用查询归一化，4000 条合成数据上 list/recall 延迟约降为原来的 1/3–1/4。新增 GitHub Actions CI 与 tag 自动 GitHub Release。
 - **dsh-pet provider**：注册 id 为 `memory-book`、名称为「回忆册长期记忆」的可选 provider。
 - **纯本地**：无网络请求、无遥测；默认存储为 `$DSH_HOME/memory-book/memories.json`。
@@ -102,7 +103,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 - Host 提供 `ctx.memoryHub`：`registerProvider(def)`（返回 disposer）、`unregisterProvider(id)`、`listProviders()`、`policyFor(meta)`、`search(payload, meta)`。provider id 必须匹配 `[a-z][a-z0-9_-]{0,39}`；五个内置 source id 保留。
 - 外部 provider 的 `recall(query, { sessionId, agentPreset, limit, signal })` 返回条目数组或 `{ items }`；条目规范化为 `{ source, id, title, snippet, time, score, meta, sessionId? }`。失败进入 `errors`，不会拖垮其他 provider。
-- `agentPolicies` 为平铺对象：`default`、`preset:<agentPreset>`、`session:<sessionId>` 依次合并，后者覆盖 `sources`、`maxResults`、`enabled`。`sources` 是白名单交集，`maxResults` 为 1–30，`enabled:false` 返回空结果。agent preset 来自当前 session header；无法取得时只用 default/session。
+- `agentPolicies` 为平铺对象：`default`、`preset:<agentPreset>`、`session:<sessionId>` 依次合并，后者覆盖 `sources`、`maxResults`、`enabled`。`sources` 是白名单交集，`maxResults` 为 1–30，`enabled:false` 返回空结果。agent preset 优先来自 live Session 的 `agentPresets.presetForSession(session)` 投影（会话中途切换 preset 也正确），回退 session header；无法取得时只用 default/session。
 - 路由按 provider 轮询交错（round-robin），避免小结果上限被单一来源占满。UI 的 `unified` action、`memory_unified_search`，以及 `memory_search`/`memory_recall` 工具和带 sessionId 的旧 raw `/search` 路由都执行同一套读取策略（后三者按各自的 session 来源或 memory 来源检查，并应用 `maxResults` 上限）。
 - 完整接入说明、provider 契约和示例见 [docs/PROVIDER_SDK.md](./docs/PROVIDER_SDK.md)。
 
@@ -236,7 +237,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供 `npm test`、`npm run check`、`npm run bench`）。62 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出、整合退休 affect 回归、memoryAffect owner/session 隔离与工具、active 配额与过期清理、dsh-pet 只读 affect（默认关闭/独立预算/仅已召回记忆/暂停拦截）、dsh-pet 人格只读解析（含默认人格回落）、手动写入 action、affect 来源/修订与完整变更历史、persona 目标注入、只读注入预览与注入状态、独立文件存储与旧 store 迁移、写入限流、affectPolicies 工具策略、历史上限与清空、双 core 并发写入与读刷新、锁超时/过期锁恢复、迁移与清空前的快照、损坏 affect 文件恢复、搜索文本缓存失效。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供 `npm test`、`npm run check`、`npm run bench`）。66 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出、整合退休 affect 回归、memoryAffect owner/session 隔离与工具、active 配额与过期清理、dsh-pet 只读 affect（默认关闭/独立预算/仅已召回记忆/暂停拦截）、dsh-pet 人格只读解析（含默认人格回落）、手动写入 action、affect 来源/修订与完整变更历史、persona 目标注入、只读注入预览与注入状态、独立文件存储与旧 store 迁移、写入限流、affectPolicies 工具策略、历史上限与清空、双 core 并发写入与读刷新、锁超时/过期锁恢复、迁移与清空前的快照、损坏 affect 文件恢复、搜索文本缓存失效、agentOnboarding 预设/策略、memory_agent_context、preset 切换后的 owner/策略、模板工具 allowlist 对齐、pre-migration 快照捕获旧状态。
 
 发布前的实际验证（本机 DSH 桌面版）：
 
@@ -271,6 +272,10 @@ node --test
 - 3.5 实机：F5 重载后旧 store 正常显示 pet 标记与「最近变更（2）」；实机写入后主 `memories.json` 不再含 `affect`/`affectHistory`，数据写入 `memories-affect.json`，重载记录和修订仍可见；清理后两文件均为空。
 - 3.6 测试：62 个测试全部通过（新增双 core 并发写入不丢失、跨实例读刷新、锁超时与过期锁恢复、迁移/清空历史/清空 affect 前快照、损坏 affect 文件备份与重建、搜索文本缓存更新后失效）。
 - 3.6 性能：同一台机器 4000 条合成记忆，优化前 list 3.631 ms / recall 7.876 ms 每次，优化后多次运行 list 约 1.0–1.2 ms / recall 约 2.6–2.8 ms 每次（约 3×；这是本地合成基准，随机器与数据而变）。跨进程锁与读时签名检查包含在优化后结果中。复现：`npm run bench`。
+- 3.7 测试：66 个测试全部通过（新增 agentOnboarding、memory_agent_context、live preset 切换投影、模板 allowlist 对齐、pre-migration 快照内容回归）。
+- 3.7 稳定性：3.6 的 62 项测试连续跑 3 次通过；6 个 core 实例并发压力测试（150 条记忆 + 60 条 affect 写入、并发读取）无丢写、无 `.lock`/`.tmp` 残留；实机重载与回忆册界面/预览面板冒烟正常。
+- 3.7 实机：安装 `templates/memory-agent-preset` 后新建会话并选择「有记忆的助手」；发现创建后切换 preset 时 header 仍是旧 `ptc`，修复后 `memory_agent_context` 返回 `agentPreset: memory-agent`、`affectOwner: persona:memory-agent`，且 `memory_recall` 可正常调用。临时测试会话已删除；模板 preset 保留在 roster 中。
+
 - 此前还验证过真实 dsh-pet 对话的 provider 注册、capture、后续回合 recall；验证数据已删除。
 
 未承诺：内置嵌入模型/向量数据库（只提供可选接口）、自动裁决冲突（只给候选供审阅）、端到端加密、云同步、多用户。store 是本地明文 JSON，详见 [PRIVACY.md](./PRIVACY.md)。
@@ -286,6 +291,8 @@ node --test
 - `memory-affect.js` — 面向智能体的独立 `ctx.memoryAffect` 服务（owner-scoped getContext/forgetOwn/clearOwn/pruneExpired/summary）。
 - `dsh-pet-profile.js` — 只读 dsh-pet 人格/名字读取器（JSONC、实例/条目/内置默认回落、pet packs）。
 - `docs/PROVIDER_SDK.md` — provider SDK、策略配置、内置来源契约与反馈/混合召回接入说明。
+- `docs/AGENT_ONBOARDING.md` — 智能体创建与接入清单、persona 记忆约定、`agentOnboarding` / `memory_agent_context`、策略与排查。
+- `templates/memory-agent-preset/` — 可复制的 DSH 智能体 preset 模板（有记忆的助手，显式 Memory Book 工具 allowlist）。
 - `client.js` — composer dock 按钮、长期记忆/搜索/情感分区（三个顶级标签）、待处理工作台、证据折叠、搜索存候选、来源反馈、懒加载健康概览、记忆范围、表单与翻译。
 - `scripts/benchmark.mjs` — 可复现的 4000 条合成搜索/召回基准（`npm run bench`）。
 - `.github/workflows/ci.yml` — Windows/Linux × Node 22/24 测试、语法检查、打包检查，以及 tag 触发的 GitHub Release（附 git bundle）。

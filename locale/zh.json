@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "回忆册",
-    "description": "在输入框下方管理跨会话长期记忆与统一搜索：证据与溯源、待处理工作台、搜索存候选、候选与整合审阅、确认前冲突提示、来源级反馈、排除、可逆回收站、备份、可解释/可选混合召回、敏感脱敏与生命周期、按 Agent 策略的 Memory Hub、与记忆隔离的 affect 情感分区、owner 作用域 memoryAffect 服务与工具、可选 dsh-pet 只读 affect 上下文、人格卡、手动宠物 affect 桥接、变更历史、注入预览与默认人格回落、独立 affect 文件、限流与读写策略、历史清空、跨进程写入锁、恢复快照与搜索缓存；也可作为 dsh-pet 的本地 memory provider。"
+    "description": "在输入框下方管理跨会话长期记忆与统一搜索：证据与溯源、待处理工作台、搜索存候选、候选与整合审阅、确认前冲突提示、来源级反馈、排除、可逆回收站、备份、可解释/可选混合召回、敏感脱敏与生命周期、按 Agent 策略的 Memory Hub、与记忆隔离的 affect 情感分区、owner 作用域 memoryAffect 服务与工具、可选 dsh-pet 只读 affect 上下文、人格卡、手动宠物 affect 桥接、变更历史、注入预览与默认人格回落、独立 affect 文件、限流与读写策略、历史清空、跨进程写入锁、恢复快照与搜索缓存；也可作为 dsh-pet 的本地 memory provider；提供智能体接入准备（agentOnboarding、memory_agent_context 与 preset 模板）。"
   }
 }

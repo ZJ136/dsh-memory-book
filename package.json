@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "3.6.0",
-  "description": "A local-first memory control plane for DSH: curated long-term memories, unified search, workbench/consolidation review, redaction/lifecycle, Memory Hub policies, a separate affect partition with owner-scoped tools, provenance/history/preview, split affect storage, write limits/policies, cross-process locking and cached search, and an optional dsh-pet bridge with read-only persona profiles and manual memory/persona affect writes.",
+  "version": "3.7.0",
+  "description": "A local-first memory control plane for DSH: curated long-term memories, unified search, workbench/consolidation review, redaction/lifecycle, Memory Hub policies, a separate affect partition with history/preview/policies, split storage with locking and snapshots, an optional dsh-pet bridge, and agent onboarding (agentOnboarding readiness API, memory_agent_context self-check, guide, and a memory-enabled preset template).",
   "type": "module",
   "icon": "./icon.svg",
   "exports": {
@@ -31,7 +31,8 @@
     "LICENSE",
     "icon.svg",
     "docs/*.md",
-    "scripts/*.mjs"
+    "scripts/*.mjs",
+    "templates/**"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.4"
