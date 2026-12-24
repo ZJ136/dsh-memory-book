@@ -18,7 +18,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 三者通过 DSH Host 的可选服务协作，不是硬绑定：没有桌宠也可以用伴侣面板；没有回忆册时伴侣仍可聊天，只是不写关系回忆；没有启用 companion 时桌宠保持原生聊天与记忆路径；回忆册也可以单独作为长期记忆插件使用。配套时推荐一起启用本仓库、`dsh-companion` 与 `dsh-pet-companion`，并在桌宠与伴侣中使用相同的档案 id（例如 `main`）。
 
-当前配套验证版本：`dsh-memory-book 3.7.2` + `dsh-companion 0.5.0` + `dsh-pet-companion 0.4.14-companion.8`，运行于 DSH `0.4.0-alpha.1`。配套说明与实现边界见 [桌宠适配说明](https://github.com/ZJ136/dsh-pet-companion/blob/main/dsh-pet/COMPANION-ADAPTER.md) 与 [伴侣 API 契约](https://github.com/ZJ136/dsh-companion/blob/main/docs/API.md)。
+当前配套验证版本：`dsh-memory-book 3.7.2` + `dsh-companion 0.5.1` + `dsh-pet-companion 0.4.14-companion.8`，运行于 DSH `0.4.0-alpha.1`。配套说明与实现边界见 [桌宠适配说明](https://github.com/ZJ136/dsh-pet-companion/blob/main/dsh-pet/COMPANION-ADAPTER.md) 与 [伴侣 API 契约](https://github.com/ZJ136/dsh-companion/blob/main/docs/API.md)。
 
 [![CI](https://github.com/ZJ136/dsh-memory-book/actions/workflows/ci.yml/badge.svg)](https://github.com/ZJ136/dsh-memory-book/actions/workflows/ci.yml)
 
