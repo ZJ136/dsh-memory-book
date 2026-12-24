@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-memory-book",
-  "version": "3.7.1",
+  "version": "3.7.2",
   "description": "A local-first memory control plane for DSH: curated long-term memories, unified search, workbench/consolidation review, redaction/lifecycle, Memory Hub policies, a separate affect partition with history/preview/policies, split storage with locking and snapshots, an optional dsh-pet bridge, and agent onboarding (agentOnboarding readiness API, memory_agent_context self-check, guide, and a memory-enabled preset template).",
   "type": "module",
   "icon": "./icon.svg",

@@ -161,6 +161,11 @@ export function createPetMemoryProvider(options) {
       ...(turn.image !== undefined ? { image: turn.image } : {}),
     });
     if (recorded && recorded.skipped) return;
+    // When dsh-companion generated this turn, it owns semantic extraction and
+    // affect through its own memory tools / whisper capture. The pet adapter
+    // still records the episode above, but must not extract the same words a
+    // second time into a different scope (for example pet:main vs user).
+    if (turn.companionManagedMemory === true) return;
     const userText = typeof turn.userText === "string" ? turn.userText : "";
     const explicit = extractExplicitMemory(userText);
     const baseSource = { petId, turnTs: turn.ts, quote: clip(userText, 500) };

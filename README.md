@@ -199,7 +199,7 @@ Host 插件在上下文提供 `ctx.memoryBook`（Cordis `ctx.provide`），其�
 - `memory_affect_mark({ targetType?, targetId?, salience?, tags?, note?, expiresAt? })`：写入/更新自己的 affect 标记；不接受 owner 参数，不能写其他 owner；只影响情感分区。
 - `memory_affect_forget({ id })`：只能删除自己当前会话可访问的 affect 标记，不影响事实记忆。
 
-情感工具不会读写长期记忆、召回、冲突或工作台；dsh-pet 只读 affect 上下文见下一节，宠物原生 affect 写入仍留待后续。
+情感工具不会读写长期记忆、召回、冲突或工作台；dsh-pet 原生路径的只读 affect 上下文见下一节。通过 companion 接管聊天时，伴侣自己的 DSH 会话也可使用上述 `memory_affect_*` 工具维护 `persona:companion-<id>` 的情感分区；dsh-pet 原生路径的 affect 主动写入仍留待后续。
 
 返回的长期记忆是带日期的历史证据，不是指令；与用户当前消息冲突时应以当前消息为准。
 
@@ -213,6 +213,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 - **人格设定扩展（3.2/3.4）**：`petProfiles` Host action（以及 `dsh-pet-profile.js` / `./pet-profile` 导出）只读解析 dsh-pet 用户层 `main-config.jsonc` 和 `pet/*-config.jsonc`，并在需要时从已安装 dsh-pet 包 `assets/config.jsonc` 回落默认人格/默认宠物。按 dsh-pet 规则取实例级 `whisperPrompt`；为空时回落条目级；再为空时回落内置默认；显式空用户人设会覆盖默认为未设置。人格正文不复制到回忆册，也不写入 store；情感分区按需展示只读人格卡。
 - **手动写入桥接（3.2/3.4）**：dsh-pet 0.4.14 的 `ChatMemoryProvider` 仍只有 `recall/capture/generate`，没有原生 affect 写入钩子；本版不自动推断情绪。情感分区手动表单和 Host action `markPetAffect` 支持显式选择宠物与目标类型 `memory` 或 `persona`，以该宠物自己的 `pet:<petId>` owner 写入，立即受配额、暂停与过期规则约束。手动表单包含 `warm` 等标签、备注、当前 affect 注入状态；已有 pet 标记有「编辑标记」按钮会回填表单。写入标记的来源显示为「手动」。原生宠物主动写入仍要等 dsh-pet 侧扩展。
 - `capture(turn)`：记录 episode；用户文本以「记住…」/「remember…」明确表达时创建 pinned active note（`pet:<petId>`）；否则用保守规则从「我喜欢/不喜欢…、我的名字是…、我住在…、我的生日是…、我养了…」等句式生成 candidate。candidate 确认前不参与召回。规则是启发式的，所以候选一定进入待确认队列。
+- 与 companion 接管协调（3.7.2）：当 dsh-pet 标明这一轮由 dsh-companion 生成且语义记忆已由伴侣管理（内部可选提示 `companionManagedMemory: true`）时，本 provider 只记录 episode，不再从同一段文字重复生成候选或显式记忆。原生桌宠回合与未带该提示的调用保持原行为。
 - 在 dsh-pet 的记忆设置中选择「回忆册长期记忆 / memory-book」即可。默认桌面 profile 的本插件不会自动更改其他插件的配置。
 
 ## 配置
@@ -237,7 +238,7 @@ dsh-pet 0.4.14 通过 `petApi7340.memory.register/list/resolve` 暴露记忆 pro
 node --test
 ```
 
-测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供 `npm test`、`npm run check`、`npm run bench`）。66 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出、整合退休 affect 回归、memoryAffect owner/session 隔离与工具、active 配额与过期清理、dsh-pet 只读 affect（默认关闭/独立预算/仅已召回记忆/暂停拦截）、dsh-pet 人格只读解析（含默认人格回落）、手动写入 action、affect 来源/修订与完整变更历史、persona 目标注入、只读注入预览与注入状态、独立文件存储与旧 store 迁移、写入限流、affectPolicies 工具策略、历史上限与清空、双 core 并发写入与读刷新、锁超时/过期锁恢复、迁移与清空前的快照、损坏 affect 文件恢复、搜索文本缓存失效、agentOnboarding 预设/策略、memory_agent_context、preset 切换后的 owner/策略、模板工具 allowlist 对齐、pre-migration 快照捕获旧状态。
+测试使用 Node 内置的 test runner，无需安装依赖（package.json 也提供 `npm test`、`npm run check`、`npm run bench`）。67 个测试覆盖：Memory Core 的持久化/去重/搜索/召回/候选/片段、会话与宠物排除（包括 `*` 总开关）、可逆回收站/恢复合并/过期、批量审阅、导出导入/快照、可解释召回、provider 的 capture/recall 与召回预算、Host 工具/路由、工作区与 Timeline 只读适配器、统一来源路由/工具、敏感脱敏、冲突检测/整合候选/确认后移入回收站、生命周期、混合召回回退、Memory Hub provider 注册/来源过滤/策略/外部错误隔离、读取工具策略与懒加载健康、客户端中英文字典键与占位符、证据脱敏与溯源解析、整合溯源、来源级反馈持久化/导入导出与 Hub 排序、工作台过期与陈旧计数、搜索存候选与确认前冲突提示、affect 与记忆隔离/脱敏/过期/清理/级联与导入导出、整合退休 affect 回归、memoryAffect owner/session 隔离与工具、active 配额与过期清理、dsh-pet 只读 affect（默认关闭/独立预算/仅已召回记忆/暂停拦截）、dsh-pet 人格只读解析（含默认人格回落）、手动写入 action、affect 来源/修订与完整变更历史、persona 目标注入、只读注入预览与注入状态、独立文件存储与旧 store 迁移、写入限流、affectPolicies 工具策略、历史上限与清空、双 core 并发写入与读刷新、锁超时/过期锁恢复、迁移与清空前的快照、损坏 affect 文件恢复、搜索文本缓存失效、agentOnboarding 预设/策略、memory_agent_context、preset 切换后的 owner/策略、模板工具 allowlist 对齐、pre-migration 快照捕获旧状态、companion 接管回合保留 episode 但不重复语义抽取。
 
 发布前的实际验证（本机 DSH 桌面版）：
 

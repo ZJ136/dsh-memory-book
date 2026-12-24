@@ -437,3 +437,19 @@ test("search text cache is invalidated when memory text or tags change", async (
   assert.equal(details.length, 1);
   assert.ok(details[0].reasons.includes("exact phrase"));
 });
+
+test("companion-managed turns keep their pet episode without a second semantic extraction", async (t) => {
+  const core = await makeCore(t);
+  const provider = createPetMemoryProvider({ core });
+  const ts = 1_798_000_000_000;
+  await provider.capture({ petId: "main", userText: "我喜欢窗边的薄荷", replyText: "记住啦。", ts, companionManagedMemory: true });
+  await provider.capture({ petId: "main", userText: "请记住：用户喜欢窗边的薄荷", replyText: "记住了。", ts: ts + 1, companionManagedMemory: true });
+  assert.equal((await core.listEpisodes({ petId: "main" })).length, 2, "transcript episodes are still stored");
+  assert.equal((await core.list({})).length, 0, "the companion-owned memory path is not duplicated by heuristic extraction");
+  await provider.capture({ petId: "main", userText: "我喜欢薄荷茶", replyText: "好呀。", ts: ts + 2 });
+  const entries = await core.list({});
+  assert.equal(entries.length, 1, "native pet turns keep their existing extraction behavior");
+  assert.equal(entries[0].scope, "pet:main");
+  assert.equal(entries[0].status, "candidate");
+  assert.equal((await core.listEpisodes({ petId: "main" })).length, 3);
+});

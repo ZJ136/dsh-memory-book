@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.2
+
+- Coordinate with dsh-pet-companion and dsh-companion on semantic memory ownership. A companion-generated turn now carries an optional internal `companionManagedMemory` capture hint through the dsh-pet bridge. The Memory Book pet provider still records the transcript episode, but skips its heuristic candidate/explicit extraction for that turn because the companion already handles memory tools and whisper-reply capture. Native pet turns and callers that omit the hint keep the previous behavior.
+- This removes duplicate candidates and notes across scopes: the same owner reply no longer becomes both `pet:<id>` and `user` candidates. Real-core regression covers one episode + one relationship event + one user-scope candidate only. Version 3.7.2; 67 tests pass.
+
 ## 3.7.1
 
 - Add DSH `0.4.0-alpha.1` to `engines.dsh` so the bundle is no longer refused by the upgraded runtime; version bump only, no runtime API changes were needed.
