@@ -2,9 +2,23 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 3.7.1，MIT 许可证。已在 DSH 0.4.0-alpha.1 与 dsh-pet 0.4.14 上使用。
+版本 3.7.2，MIT 许可证。已在 DSH 0.4.0-alpha.1 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
+
+## DSH 陪伴插件套件：可配套使用
+
+本仓库是 **ZJ136 的三个可配套 DSH 插件**之一。三个项目可以独立安装，也可以组合成从桌面陪伴、真实会话到共享长期记忆的完整体验：
+
+| 插件仓库 | 负责什么 | 在配套组合中的关系 |
+| --- | --- | --- |
+| [dsh-pet-companion](https://github.com/ZJ136/dsh-pet-companion) | 基于上游 dsh-pet 的桌面宠物适配分支：桌宠形象、动作、气泡、语音与桌面 helper | 可选的桌面入口。匹配到同名伴侣时，把文本、图片和碎碎念交给 `dsh-companion` 生成；没有匹配伴侣时保留原生路径。 |
+| [dsh-companion](https://github.com/ZJ136/dsh-companion) | 伴侣人格档案、持久化 DSH 会话、可回应碎碎念、图片识图桥接与伴侣面板 | 中间层。提供真实会话、人格和工具，通过回忆册工具保存记忆，并把及时的碎碎念回应固化为关系回忆及待确认候选。 |
+| **[dsh-memory-book](https://github.com/ZJ136/dsh-memory-book)（本仓库）** | 本地优先的共享长期记忆、统一只读搜索、候选确认、来源与证据、独立 affect 分区 | 记忆底座。给伴侣会话提供事实/情感工具；继续支持原生桌宠 provider；桌宠的伴侣回合仍保存为片段，但不会重复抽取同一句偏好或“记住…”备注。 |
+
+三者通过 DSH Host 的可选服务协作，不是硬绑定：没有桌宠也可以用伴侣面板；没有回忆册时伴侣仍可聊天，只是不写关系回忆；没有启用 companion 时桌宠保持原生聊天与记忆路径；回忆册也可以单独作为长期记忆插件使用。配套时推荐一起启用本仓库、`dsh-companion` 与 `dsh-pet-companion`，并在桌宠与伴侣中使用相同的档案 id（例如 `main`）。
+
+当前配套验证版本：`dsh-memory-book 3.7.2` + `dsh-companion 0.4.1` + `dsh-pet-companion 0.4.14-companion.6`，运行于 DSH `0.4.0-alpha.1`。配套说明与实现边界见 [桌宠适配说明](https://github.com/ZJ136/dsh-pet-companion/blob/main/dsh-pet/COMPANION-ADAPTER.md) 与 [伴侣 API 契约](https://github.com/ZJ136/dsh-companion/blob/main/docs/API.md)。
 
 [![CI](https://github.com/ZJ136/dsh-memory-book/actions/workflows/ci.yml/badge.svg)](https://github.com/ZJ136/dsh-memory-book/actions/workflows/ci.yml)
 
