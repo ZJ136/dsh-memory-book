@@ -2,7 +2,7 @@
 
 给 DeepSeek Harness（DSH）用的本地优先共享长期记忆插件。它把长期记忆做成一个可复用的 `memoryBook` 服务，并在输入框下方提供「回忆」面板，同时给 Agent 工具和 dsh-pet 提供记忆能力。
 
-版本 3.7.2，MIT 许可证。已在 DSH 0.4.0-alpha.1 与 dsh-pet 0.4.14 上使用。
+版本 3.7.3，MIT 许可证。已在 DSH 0.4.0-alpha.1 与 dsh-pet 0.4.14 上使用。
 
 GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
@@ -18,7 +18,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 
 三者通过 DSH Host 的可选服务协作，不是硬绑定：没有桌宠也可以用伴侣面板；没有回忆册时伴侣仍可聊天，只是不写关系回忆；没有启用 companion 时桌宠保持原生聊天与记忆路径；回忆册也可以单独作为长期记忆插件使用。配套时推荐一起启用本仓库、`dsh-companion` 与 `dsh-pet-companion`，并在桌宠与伴侣中使用相同的档案 id（例如 `main`）。
 
-当前配套验证版本：`dsh-memory-book 3.7.2` + `dsh-companion 0.5.1` + `dsh-pet-companion 0.4.14-companion.8`，运行于 DSH `0.4.0-alpha.1`。配套说明与实现边界见 [桌宠适配说明](https://github.com/ZJ136/dsh-pet-companion/blob/main/dsh-pet/COMPANION-ADAPTER.md) 与 [伴侣 API 契约](https://github.com/ZJ136/dsh-companion/blob/main/docs/API.md)。
+当前配套验证版本：`dsh-memory-book 3.7.3` + `dsh-companion 0.5.1` + `dsh-pet-companion 0.4.14-companion.8`，运行于 DSH `0.4.0-alpha.1`。配套说明与实现边界见 [桌宠适配说明](https://github.com/ZJ136/dsh-pet-companion/blob/main/dsh-pet/COMPANION-ADAPTER.md) 与 [伴侣 API 契约](https://github.com/ZJ136/dsh-companion/blob/main/docs/API.md)。
 
 [![CI](https://github.com/ZJ136/dsh-memory-book/actions/workflows/ci.yml/badge.svg)](https://github.com/ZJ136/dsh-memory-book/actions/workflows/ci.yml)
 
@@ -30,7 +30,7 @@ GitHub：<https://github.com/ZJ136/dsh-memory-book>
 - **记忆范围控制**：把当前会话排除出长期记忆；管理已排除的会话并随时重新纳入；用常驻总开关或按宠物暂停/恢复 dsh-pet 记忆。
 - **备份与迁移**：界面可导出 JSON、合并导入；每次导入/替换前自动保存快照；3.6 起旧格式迁移与清空 affect/历史前也会自动保存快照；也可通过服务 API 完整导出或替换。
 - **可解释召回**：召回结果带分数与命中原因（精确短语、匹配词、置顶、重要性、时间），并支持可配置的召回预算。
-- **统一搜索**：一个「搜索」标签页联合搜索长期记忆、会话原文、当前工作区文本文件、当前会话 Timeline 任务树和宠物片段；结果保留来源标签、路径/行号、时间与可用性，可打开来源会话；不写入任何来源。
+- **统一搜索**：一个「搜索」标签页联合搜索长期记忆、会话原文、当前工作区文本文件、当前会话 Timeline 任务树和宠物片段；结果保留来源标签、路径/行号、时间与可用性，可打开来源会话；不写入任何来源。子代理会话以及 `origin: "side"` 的侧栏/伴侣面板专用线程（例如 dsh-companion 的隐藏日常对话）不会出现在“最近的会话”、会话原文搜索或统一搜索结果里；宠物对话片段仍按最新时间倒序展示最近 8 条。
 - **运行优化**：健康检查懒加载并短缓存、只计算一次 stats；统一检索五源并发；工作区/Timeline 短 TTL 缓存；`memory_search`、`memory_recall` 与旧 raw `/search` 路由也遵守 Memory Hub 读取策略；3.6 缓存每条记忆的搜索文本并复用查询归一化。
 - **证据与溯源**：记忆可带脱敏、去重的 `evidence`（会话/事件、工作区路径/行号、Timeline 任务、片段、外部来源、记忆引用）；卡片可展开查看，`memory_provenance` / `provenance` action 返回解析结果；整合候选继承原证据并引用原记忆。
 - **待处理工作台**：长期记忆页显示「待处理工作台（N）」，汇总待确认候选、潜在冲突、过期回收站和陈旧未归档记忆，可刷新、查看冲突、清理过期回收站或归档陈旧记忆。

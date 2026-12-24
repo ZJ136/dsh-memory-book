@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.3
+
+- Keep hidden companion daily threads out of Memory Book session discovery. `indexedSearch`, fallback `memory_search`, the unified-search session source, and the client recent-session/session-result filters now exclude `origin: "side"` sessions as well as subagents. These threads remain available only through the companion panel; episodes and memories captured from the turn are unaffected. Regression tests cover indexed unified search and fallback literal search. 68 tests pass.
+- The pet conversation excerpt list already returned newest-first and was limited to the latest 8; it needed no chat-style auto-scroll. Version 3.7.3.
+
 ## 3.7.2
 
 - Coordinate with dsh-pet-companion and dsh-companion on semantic memory ownership. A companion-generated turn now carries an optional internal `companionManagedMemory` capture hint through the dsh-pet bridge. The Memory Book pet provider still records the transcript episode, but skips its heuristic candidate/explicit extraction for that turn because the companion already handles memory tools and whisper-reply capture. Native pet turns and callers that omit the hint keep the previous behavior.

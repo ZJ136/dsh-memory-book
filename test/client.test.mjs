@@ -49,4 +49,9 @@ test("client dictionary covers both locales with matching keys and placeholders"
   }
   assert.equal(dict.zh["memory.scope.title"], "记忆范围");
   assert.ok(dict.zh["memory.excludedSessions"]);
+  // Hidden companion side threads must not reappear as recent sessions or session-search hits.
+  assert.match(code, /const isHiddenSession = \(id\) =>/);
+  assert.match(code, /row\.origin === "subagent" \|\| row\.origin === "side"/);
+  assert.match(code, /row\.origin !== "subagent" && row\.origin !== "side"/);
+  assert.match(code, /!isHiddenSession\(item\.sessionId\)/);
 });

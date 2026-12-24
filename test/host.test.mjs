@@ -129,7 +129,11 @@ test("unified search combines memory, session, workspace, Timeline, and episode 
           return { session: { id }, events };
         },
         async searchSessions() {
-          return { items: [{ header: { id: sessionId, origin: null }, bestMatch: { seq: 2, time: Date.now(), snippet: "Session snippet 薄荷茶" } }] };
+          return { items: [
+            { header: { id: sessionId, origin: null }, bestMatch: { seq: 2, time: Date.now(), snippet: "Session snippet 薄荷茶" } },
+            { header: { id: "session-side", origin: "side" }, bestMatch: { seq: 1, time: Date.now(), snippet: "Hidden companion snippet 薄荷茶" } },
+            { header: { id: "session-subagent", origin: "subagent" }, bestMatch: { seq: 1, time: Date.now(), snippet: "Subagent snippet 薄荷茶" } },
+          ] };
         },
         async readTitleSnapshots(ids) {
           return ids.map((id) => ({ sessionId: id, status: "fulfilled", value: { title: { title: "Unified session" } } }));
@@ -148,6 +152,7 @@ test("unified search combines memory, session, workspace, Timeline, and episode 
   assert.deepEqual(Object.keys(body.counts).sort(), ["episode", "memory", "session", "timeline", "workspace"]);
   assert.ok(body.items.some((item) => item.source === "memory"));
   assert.ok(body.items.some((item) => item.source === "session"));
+  assert.deepEqual(body.items.filter((item) => item.source === "session").map((item) => item.sessionId), [sessionId], "unified session search excludes subagent and hidden side-origin companion threads");
   assert.ok(body.items.some((item) => item.source === "workspace" && item.meta.path === "notes.md" && item.meta.line === 1));
   assert.ok(body.items.some((item) => item.source === "timeline" && item.meta.taskId === "task-1"));
   assert.ok(body.items.some((item) => item.source === "episode"));
@@ -253,6 +258,34 @@ test("Memory Hub provider registry, per-agent policy, feedback, and health panel
   assert.equal(response.status, 400);
 });
 
+
+
+test("memory_search fallback excludes side-origin companion threads alongside subagents", async (t) => {
+  const host = await makeHost(t, async () => ({
+    sessionQuery: {
+      async searchSessions() { throw new Error("index unavailable"); },
+      async filterSessions() {
+        return [
+          { header: { id: "session-visible" } },
+          { header: { id: "session-side", origin: "side" } },
+          { header: { id: "session-subagent", origin: "subagent" } },
+        ];
+      },
+      async filterEvents(id) {
+        if (id === "session-visible" || id === "session-side") return [{ seq: 3, time: 10, text: "隐藏线程也在搜索 薄荷茶" }];
+        return [];
+      },
+      async readTitleSnapshots(ids) {
+        return ids.map((id) => ({ sessionId: id, status: "fulfilled", value: { title: { title: id } } }));
+      },
+    },
+  }));
+  const tool = host.tools.get("memory_search");
+  const text = await tool.execute({ query: "薄荷茶", limit: 10 }, { agent: { session: { id: "session-caller" } } });
+  assert.match(text, /session-visible/);
+  assert.doesNotMatch(text, /session-side/);
+  assert.doesNotMatch(text, /session-subagent/);
+});
 
 test("memory_search and memory_recall tools respect Memory Hub read policies", async (t) => {
   let searchCalls = 0;

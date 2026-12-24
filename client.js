@@ -945,17 +945,20 @@ window.__ModuleLoader__.load({
       const sessionsService = serviceOf(host, "sessions");
       try { listSnapshot = sessionsService && sessionsService.list ? sessionsService.list.getSnapshot() : null; } catch { listSnapshot = null; }
       const byId = listSnapshot && listSnapshot.byId ? listSnapshot.byId : {};
-      const isSubagent = (id) => { const row = byId[id]; return !!row && row.origin === "subagent"; };
+      // 子代理与侧栏/面板专用会话都不属于用户可浏览的普通会话。后者包括
+      // dsh-companion 的隐藏日常对话；它们应只在伴侣面板出现，不在回忆册的
+      // 最近会话和会话原文检索结果里重新冒出来。
+      const isHiddenSession = (id) => { const row = byId[id]; return !!row && (row.origin === "subagent" || row.origin === "side"); };
       const recent = [];
       if (listSnapshot && Array.isArray(listSnapshot.ids)) {
         for (const id of listSnapshot.ids) {
           const row = byId[id];
-          if (row && !row.blank && row.origin !== "subagent") recent.push(row);
+          if (row && !row.blank && row.origin !== "subagent" && row.origin !== "side") recent.push(row);
         }
         recent.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         recent.splice(6);
       }
-      const visibleResults = Array.isArray(results) ? results.filter((item) => !isSubagent(item.sessionId)) : [];
+      const visibleResults = Array.isArray(results) ? results.filter((item) => !isHiddenSession(item.sessionId)) : [];
       const shownResults = visibleResults.slice(0, 30);
       const moreResults = hasMore || visibleResults.length > shownResults.length;
 

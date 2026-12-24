@@ -106,7 +106,7 @@ async function indexedSearch(ctx, query, limit, signal, excludedSessionIds) {
     limit: Math.min(40, limit * 3),
   }, { signal });
   const allHits = page.items || [];
-  const eligible = allHits.filter((hit) => hit && hit.header && hit.header.origin !== "subagent" && !excluded.has(hit.header.id));
+  const eligible = allHits.filter((hit) => hit && hit.header && hit.header.origin !== "subagent" && hit.header.origin !== "side" && !excluded.has(hit.header.id));
   const hits = eligible.slice(0, limit);
   if (hits.length === 0) return { items: [], hasMore: false };
   const titles = await readTitles(ctx, hits.map((hit) => hit.header.id), signal);
@@ -124,7 +124,7 @@ async function fallbackSearch(ctx, query, limit, signal, excludedSessionIds) {
   const matched = [];
   for (const record of sessions) {
     if (signal && signal.aborted) throw new Error("memory search cancelled");
-    if (!record || !record.header || record.header.origin === "subagent" || excluded.has(record.header.id)) continue;
+    if (!record || !record.header || record.header.origin === "subagent" || record.header.origin === "side" || excluded.has(record.header.id)) continue;
     const docs = await ctx.sessionQuery.filterEvents(record.header.id, [
       { kind: "text", text: query },
       { kind: "type", values: MESSAGE_EVENT_TYPES },
